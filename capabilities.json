@@ -1,0 +1,15 @@
+{
+  "_comment": "Declared on the Claude artifact with declare_capabilities. The db rules below ARE the admin/user separation: changing them changes who can see what.",
+  "user": { "scopes": ["profile"] },
+  "db": {
+    "rules": [
+      { "path": "ws",        "read": "owner",    "write": "owner" },
+      { "path": "ws/{self}", "read": "interact", "write": "interact" },
+      { "path": "bk",        "read": "owner",    "write": "owner" },
+      { "path": "bk/{self}", "read": "interact", "write": "interact" },
+      { "path": "fb",        "read": "owner",    "write": "owner" },
+      { "path": "fb/{self}", "read": "interact", "write": "interact" },
+      { "path": "meta",      "read": "view",     "write": "owner" }
+    ]
+  }
+}

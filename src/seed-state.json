@@ -1,0 +1,93 @@
+{
+  "rev": 0,
+  "v": 3,
+  "settings": {
+    "currency": "IDR",
+    "unit": "cm",
+    "kerf": 0,
+    "trim": 0,
+    "rotate": true,
+    "minKeep": 100,
+    "round": 50
+  },
+  "glass": [
+    {
+      "id": "g0",
+      "type": "5mm Clear",
+      "l": 2440,
+      "w": 1220,
+      "cost": "",
+      "onHand": 40,
+      "costBy": "m2",
+      "costM2": "",
+      "sellBy": "price",
+      "sellM2": 95000,
+      "markup": ""
+    }
+  ],
+  "products": [
+    {
+      "id": "pr0",
+      "name": "",
+      "type": "5mm Clear",
+      "l": 425,
+      "w": 325,
+      "price": ""
+    },
+    {
+      "id": "pr1",
+      "name": "",
+      "type": "5mm Clear",
+      "l": 425,
+      "w": 350,
+      "price": ""
+    },
+    {
+      "id": "pr2",
+      "name": "",
+      "type": "5mm Clear",
+      "l": 325,
+      "w": 350,
+      "price": ""
+    },
+    {
+      "id": "pr3",
+      "name": "",
+      "type": "5mm Clear",
+      "l": 425,
+      "w": 250,
+      "price": ""
+    },
+    {
+      "id": "pr4",
+      "name": "",
+      "type": "5mm Clear",
+      "l": 325,
+      "w": 250,
+      "price": ""
+    }
+  ],
+  "leftovers": [],
+  "order": {
+    "client": "",
+    "date": "",
+    "note": "",
+    "other": 0,
+    "priceBy": "pc",
+    "useLeft": false,
+    "skipLeft": {},
+    "lines": [
+      {
+        "id": "l0",
+        "name": "",
+        "type": "5mm Clear",
+        "l": "",
+        "w": "",
+        "qty": 1,
+        "price": "",
+        "auto": true
+      }
+    ]
+  },
+  "sales": []
+}
