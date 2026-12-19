@@ -3,7 +3,7 @@
   'use strict';
   const EMBED = JSON.parse(document.getElementById('state').textContent);
   const LOCAL_KEY = 'glasscut-local-v4', UI_KEY = 'glasscut-ui-v4';
-  const APP_VERSION = 6;
+  const APP_VERSION = 8;
   const SID = Math.random().toString(36).slice(2, 10);
   let updateInfo = null, metaUnsub = null;
   const SNAP_SLOTS = 8, SNAP_EVERY = 60 * 60 * 1000;
@@ -30,7 +30,7 @@
   let snapIndex = null;
   let ui = { tab: 'order', openLine: null, openLeft: null, admin: null };
   let OPT = null, zoom = 2, busy = false;
-  const readOnly = false;
+  let readOnly = false;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function uid() { return Math.random().toString(36).slice(2, 9); }
@@ -45,7 +45,7 @@
     st = st && typeof st === 'object' ? st : cleanTemplate();
     st.settings = Object.assign({ currency: 'IDR', unit: 'cm', kerf: 0, trim: 0, rotate: true, minKeep: 100, round: 50 }, st.settings || {});
     st.glass = st.glass || []; st.products = st.products || []; st.sales = st.sales || []; st.leftovers = st.leftovers || [];
-    st.order = Object.assign({ client: '', date: '', note: '', other: 0, priceBy: 'pc', lines: [], useLeft: false, skipLeft: {} }, st.order || {});
+    st.order = Object.assign({ client: '', date: '', note: '', other: 0, priceBy: 'pc', lines: [], useLeft: true, skipLeft: {} }, st.order || {});
     st.order.skipLeft = st.order.skipLeft || {};
     st.order.lines.forEach(l => { if (l.auto === undefined) l.auto = !(num(l.price) > 0); });
     st.glass.forEach(g => {
@@ -60,7 +60,7 @@
   function cleanTemplate() {
     return { settings: { currency: 'IDR', unit: 'cm', kerf: 0, trim: 0, rotate: true, minKeep: 100, round: 50 },
       glass: [{ id: uid(), type: '5mm Clear', l: 2440, w: 1220, cost: '', costM2: '', costBy: 'm2', onHand: '', sellBy: 'markup', sellM2: '', markup: '' }],
-      products: [], leftovers: [], sales: [], order: { client: '', date: '', note: '', other: 0, priceBy: 'pc', useLeft: false, skipLeft: {}, lines: [] } };
+      products: [], leftovers: [], sales: [], order: { client: '', date: '', note: '', other: 0, priceBy: 'pc', useLeft: true, skipLeft: {}, lines: [] } };
   }
   function starter() { return isOwner ? clone(EMBED) : cleanTemplate(); }
   function loadState(st) {
@@ -70,142 +70,7 @@
 
   function blankLine() { return { id: uid(), name: '', type: (S.glass && S.glass[0] && S.glass[0].type) || '', l: '', w: '', qty: 1, price: '', auto: true }; }
   function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab })); } catch (e) { } }
-  function writeLocal() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ state: S, at: Date.now() })); } catch (e) { } }
-  function markDirty() {
-    if (mode === 'local') { writeLocal(); dirty = false; renderSave(); return; }
-    if (mode !== 'cloud') return;
-    dirty = true; saveErr = ''; renderSave();
-    clearTimeout(saveT); saveT = setTimeout(flush, 1200);
-  }
-  function save() { clearTimeout(saveT); return flush(); }
-
-  async function flush() {
-    if (mode !== 'cloud' || !dirty) return;
-    if (writing) { writeAgain = true; return; }
-    writing = true; dirty = false; renderSave();
-    const body = { state: clone(S), at: Date.now(), sid: SID, by: myId };
-    const size = JSON.stringify(body).length;
-    try {
-      if (size > 250000) throw { code: 'too_big' };
-      await db.doc('ws/' + wsId).set(body);
-      lastWriteAt = body.at;
-      if (size > 200000) toast('Your data is getting large — copy your sales to Excel and clear old ones soon');
-      maybeSnapshot(false).catch(() => { });
-    } catch (e) {
-      const code = (e && e.code) || 'unavailable';
-      if (code === 'unavailable' && !flush._retried) { flush._retried = true; dirty = true; writing = false; setTimeout(() => { flush(); }, 800 + Math.random() * 800); return; }
-      if (code === 'invalid_argument' && wsId === myId) { goLocal('noaccess'); writing = false; return; }
-      saveErr = code === 'too_big' ? 'Data too large to save' : code === 'quota_exceeded' ? 'Storage full' : code === 'revoked' ? 'Access removed' : 'Not saved — will retry';
-      dirty = true;
-      if (code === 'unavailable') setTimeout(() => { if (dirty) flush(); }, 15000);
-    }
-    flush._retried = false;
-    writing = false; renderSave();
-    if (writeAgain || (dirty && !saveErr)) { writeAgain = false; flush(); }
-  }
-
-  // ---- backups: up to 8 snapshots, at most one per hour ----
-  async function loadSnapIndex(id) {
-    try { const s = await db.doc('bk/' + id).get(); return s.exists ? (s.data().list || []).slice() : []; } catch (e) { return []; }
-  }
-  async function maybeSnapshot(force) {
-    if (mode !== 'cloud') return;
-    const id = wsId;
-    if (!snapIndex || snapIndex.id !== id) snapIndex = { id, list: await loadSnapIndex(id) };
-    const list = snapIndex.list, newest = list.reduce((a, x) => Math.max(a, x.at || 0), 0);
-    if (!force && Date.now() - newest < SNAP_EVERY) return;
-    let slot = 0;
-    if (list.length < SNAP_SLOTS) { for (let k = 0; k < SNAP_SLOTS; k++) if (!list.some(x => x.slot === k)) { slot = k; break; } }
-    else slot = list.slice().sort((a, b) => a.at - b.at)[0].slot;
-    const at = Date.now();
-    await db.doc('bk/' + id + '/snaps/s' + slot).set({ state: clone(S), at });
-    const entry = { slot, at, sales: S.sales.length, lines: S.order.lines.filter(lineOk).length, leftovers: S.leftovers.length, glass: S.glass.length };
-    snapIndex.list = list.filter(x => x.slot !== slot).concat([entry]);
-    await db.doc('bk/' + id).set({ list: snapIndex.list });
-  }
-
-  // ---- workspaces ----
-  function goLocal(why) {
-    if (unsubWs) { unsubWs(); unsubWs = null; }
-    const wasCloud = mode === 'cloud' && S;
-    mode = 'local'; localWhy = why; wsId = null;
-    if (!wasCloud) {
-      let st = null;
-      try { const d = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); if (d && d.state) st = d.state; } catch (e) { }
-      loadState(st || starter());
-    }
-    writeLocal(); render();
-  }
-
-  async function openWs(id, name) {
-    const ref = db.doc('ws/' + id);
-    const snap = await ref.get();
-    let fresh = false;
-    if (snap.exists && snap.data() && snap.data().state) { loadState(clone(snap.data().state)); lastWriteAt = snap.data().at || 0; }
-    else if (id === myId) {
-      // first visit: start from this device's demo data if any, else the template
-      let st = null; try { const d = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); if (d && d.state) st = d.state; } catch (e) { }
-      loadState(st || starter()); fresh = true;
-    } else { toast('No data for that person'); return false; }
-    if (unsubWs) unsubWs();
-    mode = 'cloud'; wsId = id; wsName = name || ''; snapIndex = null; pendingRemote = null; dirty = false; saveErr = '';
-    unsubWs = ref.onSnapshot(s => {
-      if (!s.exists || s.metadata.hasPendingWrites) return;
-      const d = s.data(); if (!d || !d.state || d.sid === SID || (d.at || 0) <= lastWriteAt) return;
-      lastWriteAt = d.at;
-      if (dirty || writing) return;
-      const ae = document.activeElement;
-      if (ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) { pendingRemote = d.state; return; }
-      loadState(clone(d.state)); render(); toast('Updated from another device');
-    }, () => { });
-    render();
-    if (fresh) { dirty = true; flush(); }
-    return true;
-  }
-  function applyPendingRemote() { if (pendingRemote && !dirty && !writing) { loadState(clone(pendingRemote)); pendingRemote = null; render(); toast('Updated from another device'); } }
-
-  function watchMeta() {
-    if (metaUnsub || !db) return;
-    try {
-      metaUnsub = db.doc('meta/app').onSnapshot(s => {
-        if (!s.exists) return; const d = s.data() || {};
-        if (num(d.version) > APP_VERSION) { const first = !updateInfo; updateInfo = { version: num(d.version), notes: String(d.notes || '').slice(0, 200) }; renderBanner(); if (first) toast('Update available — tap Refresh'); }
-      }, () => { metaUnsub = null; });
-    } catch (e) { }
-  }
-  async function doUpdate() {
-    try { if (dirty || writing) { clearTimeout(saveT); await flush(); } } catch (e) { }
-    try { localStorage.setItem('glasscut-ver', String(APP_VERSION)); } catch (e) { }
-    location.reload();
-  }
-  function checkJustUpdated() {
-    try {
-      const seen = num(localStorage.getItem('glasscut-ver'));
-      if (seen && seen < APP_VERSION) setTimeout(() => toast('✓ Updated to the latest version'), 600);
-      localStorage.setItem('glasscut-ver', String(APP_VERSION));
-    } catch (e) { }
-  }
-  async function boot() {
-    renderLoading();
-    const c = window.claude;
-    if (!c || typeof c.use !== 'function') { goLocal('nocap'); return; }
-    let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; goLocal('timeout'); } }, 10000);
-    try {
-      const [d, u] = await Promise.all([c.use('db'), c.use('user')]);
-      if (done) return;
-      if (!d || !u) { done = true; clearTimeout(timer); goLocal('signedout'); return; }
-      db = d; usr = u;
-      myId = await u.id();
-      try { isOwner = !!(await Promise.resolve(u.isOwner())); } catch (e) { isOwner = false; }
-      if (!myId) { done = true; clearTimeout(timer); goLocal('signedout'); return; }
-      const ok = await openWs(myId);
-      done = true; clearTimeout(timer);
-      if (ok) watchMeta();
-      if (ok && isOwner) loadAdmin().then(() => renderBadges());
-      if (!ok) goLocal('error');
-    } catch (e) { if (!done) { done = true; clearTimeout(timer); goLocal('error'); } }
-  }
+  /* ACCOUNT_RUNTIME */
 
   // ---- formatting ----
   function cur() { return CURR[S.settings.currency] || CURR.IDR; }
@@ -312,6 +177,13 @@
       const same = out.find(o => o.sig === v.sig);
       if (same) same.also.push(m); else { v.also = []; out.push(v); }
     });
+    // Compare the layouts found, without claiming a global optimum.
+    const scores = new Map(out.map(v => [v, econ(v)]));
+    out.sort((x,y) => {
+      const a = scores.get(x), b = scores.get(y);
+      return a.unplaced - b.unplaced || a.newSheets - b.newSheets ||
+        scrap(a) - scrap(b) || a.sheetArea - b.sheetArea || a.cuts - b.cuts;
+    });
     OPT = { sig: sigNow(), variants: out, sel: 0 };
   }
 
@@ -358,7 +230,7 @@
   function render() {
     $('#root').innerHTML = `
       <header class="top"><div class="brand"><span class="logo">◧</span><div><b>Glass Cut</b><small>& Profit</small></div></div>
-        <div class="tright"><div id="savebox"></div><button class="iconbtn" data-act="feedback" aria-label="Feedback">${ICON.chat}</button><button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></header>
+        <div class="tright"><button class="btn sm" data-act="password">Password</button><button class="btn sm" data-act="logout">Sign out</button><div id="savebox"></div><button class="iconbtn" data-act="feedback" aria-label="Feedback">${ICON.chat}</button><button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></header>
       <div id="banner"></div><main id="main"></main><div id="bar"></div>
       <nav class="bnav">${tabs().map(([k, l]) => `<button data-act="tab" data-v="${k}" class="${ui.tab === k ? 'on' : ''}">${ICON[k]}<span>${l}</span><em id="bdg-${k}"></em></button>`).join('')}</nav>
       <div id="modal"></div><div id="toast"></div>`;
@@ -371,24 +243,6 @@
     else if (saveErr) b.innerHTML = `<button class="btn sm hot" data-act="save">⚠ ${esc(saveErr)}</button>`;
     else if (dirty || writing) b.innerHTML = '<span class="pill ok">Saving…</span>';
     else b.innerHTML = '<span class="pill ok">✓ Saved</span>';
-  }
-  function renderBanner() {
-    const b = $('#banner'); if (!b) return;
-    let h = '';
-    if (updateInfo) h += `<div class="banner updbn"><span>🎉 <b>New version available.</b>${updateInfo.notes ? ' ' + esc(updateInfo.notes) : ''} Refresh to get it — your data is safe.</span><button class="btn sm primary nowrap" data-act="doupdate">Refresh</button></div>`;
-    if (mode === 'local') {
-      const msg = {
-        signedout: '<b>Not signed in.</b> Your data stays on this device only. Sign in to Claude to keep it safe in your account.',
-        nocap: '<b>Offline copy.</b> Your data stays on this device only.',
-        noaccess: "<b>You can't save to your account here yet.</b> Ask the owner to invite you by email as an <b>Editor</b>. Until then your data stays on this device.",
-        timeout: "<b>Couldn't reach your saved data.</b> Working on this device for now.",
-        error: "<b>Couldn't load your saved data.</b> Working on this device for now."
-      }[localWhy] || 'Your data stays on this device only.';
-      h += `<div class="banner warnbn">${msg}${/timeout|error/.test(localWhy) ? ' <button class="link" data-act="retryboot">Try again</button>' : ''}</div>`;
-    } else if (mode === 'cloud' && wsId !== myId) {
-      h += `<div class="banner adminbn"><span>👁 You're managing <b>${esc(wsName || 'someone')}'s</b> data — changes save to their account.</span><button class="btn sm nowrap" data-act="backtomine">Back to mine</button></div>`;
-    }
-    b.innerHTML = h;
   }
   function renderBadges() {
     const t = orderTotals();
@@ -405,18 +259,20 @@
     if (ui.tab !== 'order' || !t.pcs) { el.innerHTML = ''; el.className = ''; return; }
     el.className = 'show';
     const fresh = !isStale(); let right;
-    if (fresh) { const e = econ(OPT.variants[OPT.sel]); right = `<b class="${e.profit >= 0 ? 'pos' : 'neg'}">${money(e.profit)}</b><small>profit · ${plural(e.newSheets, 'sheet')} ›</small>`; }
+    if (fresh) { const e = econ(OPT.variants[OPT.sel]); right = !ready(e) ? 'Review plan ›' : `<b class="${e.profit >= 0 ? 'pos' : 'neg'}">${money(e.profit)}</b><small>profit · ${plural(e.newSheets, 'sheet')} ›</small>`; }
     else right = `<span class="gobtn">Cut plan ›</span>`;
     el.innerHTML = `<button class="sumbar" data-act="tab" data-v="plan"><div><b>${t.pcs} pcs · ${m2(t.area)}</b><small>${t.rev ? money(t.rev) + ' revenue' : 'add prices to see revenue'}</small></div><div class="r">${right}</div></button>`;
   }
   function renderMain() {
     const m = $('#main');
     document.querySelectorAll('.bnav button').forEach(b => b.classList.toggle('on', b.getAttribute('data-v') === ui.tab));
-    if (ui.tab === 'order') m.innerHTML = orderHTML();
+    if (ui.tab === 'order') m.innerHTML = `<section class="welcome"><div class="eyebrow">Glass workshop</div><h2>What are we cutting?</h2><p>Enter the sizes below. We’ll check saved glass before opening new sheets.</p><button data-act="tab" data-v="stock">Manage glass & prices →</button></section>` + orderHTML();
     else if (ui.tab === 'plan') m.innerHTML = planHTML();
     else if (ui.tab === 'stock') m.innerHTML = stockHTML();
     else if (ui.tab === 'admin') m.innerHTML = adminHTML();
     else m.innerHTML = salesHTML();
+    m.insertAdjacentHTML('beforeend','<button class="btn add" data-act="feedback">Give feedback</button>');
+    if (readOnly) m.querySelectorAll('input,select,textarea').forEach(input=>input.disabled=true);
     renderBar(); renderBadges();
   }
   function refreshLive() { renderBar(); renderBadges(); }
@@ -458,7 +314,7 @@
     }).join('');
     return `
       <div class="card">
-        <div class="rowhead"><h2>Client request</h2><button class="link danger" data-act="neworder">New order</button></div>
+        <div class="rowhead"><h2>Job details</h2><button class="link danger" data-act="neworder">New order</button></div>
         <div class="g2"><label class="f"><span>Client</span><input data-k="order.client" data-t="text" value="${esc(o.client)}" placeholder="e.g. Pak Budi"></label>
         <label class="f"><span>Date</span><input type="date" data-k="order.date" data-t="text" value="${esc(o.date || today())}"></label></div>
         <label class="f"><span>Note</span><input data-k="order.note" data-t="text" value="${esc(o.note)}" placeholder="Delivery, edge polish, etc."></label>
@@ -470,7 +326,7 @@
         <button class="btn add" data-act="addline">+ Add piece</button>
         ${chips}
       </div>
-      <div class="card"><div class="g2 nomb">${inMoney('order.other', o.other, 'Other costs (labour, delivery…)')}<div class="hint small" style="align-self:end">Taken off the profit for this order.</div></div></div>`;
+      <div class="card"><div class="g2 nomb">${inMoney('order.other', o.other, 'Other costs (labour, delivery…)')}<div class="hint small" style="align-self:end">Taken off the profit for this order. Include blade replacement costs here until a wear rate is agreed.</div></div></div>`;
   }
 
   // ---- PLAN ----
@@ -482,6 +338,20 @@
       <text x="${SW / 2}" y="${SH / 2}" font-size="${mn * 0.09}" class="offtxt" text-anchor="middle" dominant-baseline="middle">${len(SW)} × ${len(SH)}</text></svg>`;
   }
 
+  function scrap(e) { return Math.max(0, e.sheetArea - e.usedArea - e.keepArea); }
+  function ready(e) { return !(e.unplaced || e.priceMissing || e.costMissing); }
+  function overview(e) {
+    const pct = area => e.sheetArea ? 100 * area / e.sheetArea : 0;
+    const waste = scrap(e);
+    return `<section class="yield">
+      <div class="eyebrow">${e.unplaced ? 'Incomplete plan' : OPT.sel === 0 ? 'Best fit found' : 'Alternative layout'}</div>
+      <h2>${e.pcs-e.unplaced} of ${e.pcs} pieces fit</h2>
+      <div>${plural(e.newSheets,'new sheet')} · ${plural(e.leftUsed,'stored piece')} used</div>
+      <div class="splitbar"><i style="width:${pct(e.usedArea)}%"></i><i style="width:${pct(e.keepArea)}%"></i></div>
+      <div class="areas">${[['Order',e.usedArea],['Keep',e.keepArea],['Scrap',waste]].map(([label,area])=>`<div>${label}<strong>${pct(area).toFixed(1)}%</strong>${m2(area)}</div>`).join('')}</div>
+      <p>${e.unplaced ? 'Check the missing pieces below before cutting.' : 'Keep the marked pieces for your next job. Confirm their sizes when saving the sale.'}</p>
+    </section>`;
+  }
   function planHTML() {
     const t = orderTotals();
     if (!t.pcs) return `<div class="empty card"><div class="big-ico">◧</div><h2>Nothing to cut yet</h2><p>Add the client's pieces in <b>Order</b> first.</p><button class="btn primary" data-act="tab" data-v="order">Go to Order</button></div>`;
@@ -490,8 +360,8 @@
     const useLeft = !!S.order.useLeft;
     // glass source
     let html = `<div class="card">
-      <h2>Which glass to use?</h2>
-      <div class="seg big"><button data-act="useleft" data-v="0" class="${!useLeft ? 'on' : ''}">✦ New sheets only</button><button data-act="useleft" data-v="1" class="${useLeft ? 'on' : ''}">↺ Leftovers + new</button></div>`;
+      <h2>What glass is available?</h2>
+      <div class="seg big"><button data-act="useleft" data-v="0" class="${!useLeft ? 'on' : ''}">New sheets only</button><button data-act="useleft" data-v="1" class="${useLeft ? 'on' : ''}">↺ Reuse leftovers</button></div>`;
     if (useLeft) {
       html += left.length ? `<p class="hint mt8">Tick the leftover pieces you can use for this job:</p>${left.map(lo => `
         <label class="lpick"><input type="checkbox" data-act2="skipleft" data-v="${esc(lo.id)}" ${S.order.skipLeft[lo.id] ? '' : 'checked'}><span class="cb"></span>
@@ -501,21 +371,29 @@
     html += `<button class="btn add mt8" data-act="addleft" data-v="plan">+ Add leftover glass from a previous project</button></div>`;
     // optimize button
     const stale = isStale();
-    html += `<button class="optbtn ${busy ? 'busy' : ''}" data-act="optimize" ${busy ? 'disabled' : ''}><span>${busy ? 'Optimizing…' : '⚡ OPTIMIZE!'}</span><small>${t.pcs} pieces · ${m2(t.area)} · ${types.map(esc).join(', ')}</small></button>`;
+    html += `<button class="optbtn ${busy ? 'busy' : ''}" data-act="optimize" ${busy ? 'disabled' : ''}><span>${busy ? 'Optimizing…' : 'Find my cut plan'}</span><small>${t.pcs} pieces · ${m2(t.area)} · ${types.map(esc).join(', ')}</small></button>`;
     if (stale) {
-      if (OPT) html += `<div class="warn">The order or glass changed since the last optimize — tap <b>OPTIMIZE!</b> again.</div>`;
+      if (OPT) html += `<div class="warn">The order or glass changed since the last optimize — tap <b>Find my cut plan</b> again.</div>`;
       types.forEach(type => {
         const g = S.glass.find(x => (x.type || '').trim() === type && num(x.l) > 0 && num(x.w) > 0);
         if (!g) { html += `<div class="warn">No sheet size set for <b>${esc(type || 'this glass')}</b>. <button class="link" data-act="tab" data-v="stock">Add it in Stock ›</button></div>`; return; }
         let SW = num(g.l), SH = num(g.w); if (S.settings.rotate && SH > SW) { const x = SW; SW = SH; SH = x; }
         html += `<div class="card sheet ghost"><div class="shead"><b>${esc(type)}</b><span class="dim">empty sheet</span></div>${blankSVG(SW, SH, num(S.settings.trim))}
-          <p class="hint center mt8">Tap <b>OPTIMIZE!</b> to see how the pieces fit.</p></div>`;
+          <p class="hint center mt8">Tap <b>Find my cut plan</b> to see how the pieces fit.</p></div>`;
       });
       return html;
     }
     // suggestions
     const vs = OPT.variants;
-    html += `<div class="sugs">${vs.map((v, i) => {
+    html += overview(econ(vs[OPT.sel]));
+    const baseline = vs.find(x => x.mode === 'newonly' || x.also.includes('newonly'));
+    if (baseline) {
+      const base = econ(baseline), selected = econ(vs[OPT.sel]);
+      const saved = base.newSheets - selected.newSheets;
+      if (!base.unplaced && !selected.unplaced && saved > 0)
+        html += `<div class="saving">Reusing glass saves ${plural(saved,'new sheet')} on this job${!base.costMissing && !selected.costMissing && base.material > selected.material ? ' · ' + money(base.material - selected.material) : ''}</div>`;
+    }
+    html += `<details class="choices"><summary>Compare layouts · fewest new sheets first</summary><div class="sugs">${vs.map((v, i) => {
       const e = econ(v), mi = MODE_INFO[v.mode], names = [mi.label].concat(v.also.map(a => MODE_INFO[a].label));
       return `<button class="sug ${OPT.sel === i ? 'on' : ''}" data-act="pickvar" data-v="${i}">
         <span class="si">${mi.icon}</span><b>${names.join(' · ')}</b>
@@ -525,12 +403,7 @@
     }).join('')}</div>`;
     const v = vs[OPT.sel], e = econ(v);
     html += `<p class="hint">${MODE_INFO[v.mode].desc}.</p>`;
-    const util = e.sheetArea ? e.usedArea / e.sheetArea : 0;
-    html += `<div class="tiles">
-      <div class="tile accent"><span>New sheets</span><b>${e.newSheets}</b><small>${e.leftUsed ? '+ ' + plural(e.leftUsed, 'leftover') + ' used' : 'no leftovers used'}</small></div>
-      <div class="tile"><span>Glass used</span><b>${(util * 100).toFixed(1)}%</b><div class="meter"><i style="width:${util * 100}%"></i></div></div>
-      <div class="tile"><span>Profit</span><b class="${e.profit >= 0 ? 'pos' : 'neg'}">${money(e.profit)}</b><small>${isFinite(e.margin) ? (e.margin * 100).toFixed(1) + '% margin' : 'add prices'}</small></div>
-      <div class="tile"><span>Leftover to keep</span><b>${e.keepN}</b><small>pieces · ${m2(e.keepArea)}</small></div></div>`;
+    html += `</details>`;
     // need
     html += `<div class="card"><h2>Glass you need</h2>`;
     Object.keys(e.need).forEach(gi => {
@@ -542,7 +415,7 @@
     });
     Object.keys(e.leftList).forEach(lid => {
       const lo = S.leftovers.find(x => x.id === lid); if (!lo) return;
-      html += `<div class="need left"><div><b>${esc(lo.type)}</b><small>leftover · ${size(lo.l, lo.w)}</small></div><div class="nn"><b>${e.leftList[lid]}</b><small>piece${e.leftList[lid] === 1 ? '' : 's'}</small></div><div class="nst"><b class="pos">Free ✓</b><small>already paid</small></div></div>`;
+      html += `<div class="need left"><div><b>${esc(lo.type)}</b><small>leftover · ${size(lo.l, lo.w)}</small></div><div class="nn"><b>${e.leftList[lid]}</b><small>piece${e.leftList[lid] === 1 ? '' : 's'}</small></div><div class="nst"><b class="pos">Reused</b><small>already paid</small></div></div>`;
     });
     if (e.unplaced) v.groups.forEach(g => { if (g.unplaced) html += `<div class="warn">⚠ ${g.unplaced} piece${g.unplaced > 1 ? 's' : ''} of ${esc(g.type)} ${g.tooBig.length ? 'are bigger than any sheet: ' + g.tooBig.map(i => esc(lineName(S.order.lines[i], i))).join(', ') : "couldn't be placed"}.</div>`; });
     html += `</div>`;
@@ -550,15 +423,15 @@
     const notes = [];
     if (e.priceMissing) notes.push('Some pieces have no price.');
     if (e.costMissing) notes.push('Some glass has no buy price (set it in Stock).');
-    html += `<div class="card profit"><h2>Job profit</h2>
+    html += `<div class="card profit"><h2>Estimated job profit</h2>
       <div class="kv"><div><span>Revenue · ${e.pcs} pcs</span><b>${money(e.revenue)}</b></div>
       <div><span>New glass · ${plural(e.newSheets, 'sheet')}</span><b>− ${money(e.material)}</b></div>
       ${e.leftUsed ? `<div><span>Leftovers · ${e.leftUsed}</span><b>${money(0)}</b></div>` : ''}
       ${e.other ? `<div><span>Other costs</span><b>− ${money(e.other)}</b></div>` : ''}
-      <div class="tot"><span>Profit</span><b class="${e.profit >= 0 ? 'pos' : 'neg'}">${money(e.profit)}</b></div>
-      <div class="muted"><span>Scrap value (too small to keep)</span><b>${money(e.wasteCost)}</b></div></div>
+      <div class="tot"><span>Profit</span><b class="${e.profit >= 0 ? 'pos' : 'neg'}">${ready(e) ? money(e.profit) : 'Pending'}</b></div>
+      <div class="muted"><span>Scrap cost included in new glass</span><b>${money(e.wasteCost)}</b></div></div>
       ${notes.length ? `<p class="hint">${notes.join(' ')}</p>` : ''}
-      <button class="btn primary wide" data-act="record" ${readOnly ? 'disabled' : ''}>✓ Save as sale${S.order.client ? ' — ' + esc(S.order.client) : ''}</button></div>`;
+      <button class="btn primary wide" data-act="record" ${e.unplaced || readOnly ? 'disabled' : ''}>✓ Save as sale${S.order.client ? ' — ' + esc(S.order.client) : ''}</button></div>`;
     // layouts
     let n = 0; OPT.zoomList = [];
     v.groups.forEach(g => {
@@ -582,8 +455,8 @@
       });
     });
     html += `<div class="card"><h2>Per piece</h2><div class="tbl"><table><thead><tr><th>Piece</th><th>Qty</th><th>Glass cost/pc</th><th>Profit/pc</th></tr></thead><tbody>
-      ${e.lines.map(x => { const pl = e.perLine[x.i], rev = linePrice(x.ln, pl.q); return `<tr><td><span class="dot" style="background:${colorOf(x.i)}"></span> ${esc(lineName(x.ln, x.i))}<div class="dim">${len(x.ln.l)}×${len(x.ln.w)}</div></td><td>${pl.q}</td><td>${money(pl.cost / pl.q)}</td><td class="${rev - pl.cost >= 0 ? 'pos' : 'neg'}">${unitPrice(x.ln) > 0 ? money((rev - pl.cost) / pl.q) : '—'}</td></tr>`; }).join('')}
-      </tbody></table></div><p class="hint">New-glass cost shared by piece area. Leftovers count as free.</p></div>
+      ${e.lines.map(x => { const pl = e.perLine[x.i], rev = linePrice(x.ln, pl.q); return `<tr><td><span class="dot" style="background:${colorOf(x.i)}"></span> ${esc(lineName(x.ln, x.i))}<div class="dim">${len(x.ln.l)}×${len(x.ln.w)}</div></td><td>${pl.q}</td><td>${money(pl.cost / pl.q)}</td><td class="${rev - pl.cost >= 0 ? 'pos' : 'neg'}">${ready(e) ? money((rev - pl.cost) / pl.q) : '—'}</td></tr>`; }).join('')}
+      </tbody></table></div><p class="hint">New-glass cost shared by piece area. Reused glass was charged to an earlier job. Other costs apply to the whole job.</p></div>
       <button class="btn ghost wide" data-act="deep">🔍 Still too much waste? Search deeper</button>`;
     return html;
   }
@@ -700,7 +573,7 @@
       <div class="tile"><span>Costs</span><b>${money(tot.cost)}</b><small>${int(tot.sh)} new sheets used</small></div></div>
       ${chart}
       <div class="card"><div class="rowhead"><h2>Sales log</h2><button class="btn sm" data-act="manual" ${readOnly ? 'disabled' : ''}>+ Add</button></div>${list}
-      ${sales.length ? '<button class="btn ghost wide" data-act="csv">Copy as CSV (paste into Excel)</button>' : ''}</div>`;
+      ${sales.length ? '<button class="btn ghost wide" data-act="csv">Download CSV for Excel</button>' : ''}</div>`;
   }
 
   // ---- modals ----
@@ -715,16 +588,11 @@
     const rows = A.rows.map(r => `<div class="arow">
         <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
         <div class="astats"><span><b>${r.sales}</b> sales</span><span><b>${money(r.rev)}</b> revenue</span><span><b>${r.glass}</b> glass types</span><span><b>${r.left}</b> leftovers</span></div>
-        <div class="abtns"><button class="btn sm primary" data-act="adminopen" data-v="${esc(r.id)}">Open</button><button class="btn sm" data-act="adminbk" data-v="${esc(r.id)}">Backups</button><button class="btn sm" data-act="admincopy" data-v="${esc(r.id)}">Copy data</button></div></div>`).join('');
-    return adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
-        <p class="hint">Only you, the owner, can see this page. Each person's stock, orders and sales are private to them — you can open anyone's to check, fix or restore it.</p>
+        <div class="abtns"><button class="btn sm primary" data-act="adminopen" data-v="${esc(r.id)}">Open</button><button class="btn sm" data-act="adminbk" data-v="${esc(r.id)}">Backups</button><button class="btn sm" data-act="admincsv" data-v="${esc(r.id)}">Download sales CSV</button><button class="btn sm" data-act="admincopy" data-v="${esc(r.id)}">Download data</button></div></div>`).join('');
+    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Help Fung recover access, export his records and restore a backup.</p><button data-act="resetfung">Reset Fung’s password</button></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
+        <p class="hint">Only Admin can see this page. Opening Fung’s workspace starts in view mode. His account can access only his own records.</p>
         ${rows || '<p class="hint center">Nobody has saved data yet.</p>'}</div>
-      <div class="card"><h2>Give someone access</h2><ol class="steps">
-        <li>On the artifact page tap <b>Share</b>.</li>
-        <li>Set General access to <b>only people invited</b> (turn off the public link — saving doesn't work while it's on).</li>
-        <li>Invite them <b>by email</b> as <b>Editor</b>.</li>
-        <li>They open the link signed in to Claude — their own empty copy is created automatically.</li></ol>
-        <p class="hint">Editors can also change the page itself, so only invite people you trust.</p></div>`;
+      <div class="card"><h2>Two permanent accounts</h2><p>Admin manages recovery and support. Fung has his own business workspace. There is no public signup.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
   }
   async function loadAdmin() {
     ui.admin = { loading: true }; if (ui.tab === 'admin') renderMain();
@@ -742,24 +610,6 @@
     } catch (e) { ui.admin = { error: (e && (e.message || e.code)) || 'unknown' }; }
     if (ui.tab === 'admin') renderMain();
   }
-  async function backupsModal() {
-    if (mode !== 'cloud') { toast('Backups need you to be signed in'); return; }
-    modal(`<h2>Backups</h2><p class="hint">Loading…</p>`);
-    const list = (await loadSnapIndex(wsId)).sort((a, b) => b.at - a.at);
-    modal(`<div class="rowhead"><h2>Backups${wsId !== myId ? ' — ' + esc(wsName) : ''}</h2><button class="iconsm x" data-act="closemodal">×</button></div>
-      <p class="hint">A copy is kept automatically at most once an hour (last ${SNAP_SLOTS}). Restoring first backs up what's there now, so you can undo.</p>
-      ${list.length ? list.map(x => `<div class="bkrow"><div class="lmain"><b>${when(x.at)}</b><small>${x.sales} sales · ${x.lines} order pieces · ${x.leftovers} leftovers</small></div><button class="btn sm" data-act="restoresnap" data-v="${x.slot}">Restore</button></div>`).join('') : '<p class="hint center">No backups yet — the first one is made after the next save.</p>'}
-      <div class="mt"><button class="btn sm" data-act="snapnow">Back up now</button> <button class="btn sm" data-act="copyjson">Copy data as text</button> <button class="btn sm" data-act="pastejson">Restore from text…</button></div>`);
-  }
-  async function restoreSnap(slot) {
-    try {
-      const s = await db.doc('bk/' + wsId + '/snaps/s' + slot).get();
-      if (!s.exists || !s.data().state) { toast('That backup is empty'); return; }
-      const st = clone(s.data().state);
-      await maybeSnapshot(true);
-      loadState(st); dirty = true; await save(); closeModal(); render(); toast('Restored backup from ' + when(s.data().at));
-    } catch (e) { toast('Restore failed'); }
-  }
   function copyText(txt, okMsg) { try { navigator.clipboard.writeText(txt).then(() => toast(okMsg), () => toast('Copy blocked by browser')); } catch (e) { toast('Copy blocked by browser'); } }
 
   // ---- FEEDBACK ----
@@ -769,16 +619,19 @@
   let fbType = 'idea', myFb = null;
   async function loadMyFb() { try { const s = await db.doc('fb/' + myId).get(); myFb = s.exists ? (s.data().items || []).slice() : []; } catch (e) { myFb = []; } }
   async function feedbackModal() {
-    if (mode !== 'cloud') { modal(`<div class="rowhead"><h2>Feedback</h2><button class="iconsm x" data-act="closemodal">×</button></div><p class="hint">Sign in to Claude (and get access from the owner) to send feedback.</p>`); return; }
+    if (mode !== 'cloud') {
+      try { myFb = JSON.parse(localStorage.getItem(LOCAL_KEY + '-notes') || '[]'); } catch (_) { myFb = []; }
+      renderFbModal(false); return;
+    }
     renderFbModal(true); await loadMyFb(); renderFbModal(false);
   }
   function renderFbModal(loading) {
     const items = (myFb || []).slice().sort((a, b) => b.at - a.at);
     modal(`<div class="rowhead"><h2>Feedback</h2><button class="iconsm x" data-act="closemodal">×</button></div>
-      <p class="hint">Something confusing, missing or broken? Tell us — every message is read and used to improve the app.</p>
+      <p class="hint">What would help on the next job? For blade costs, tell us the replacement price and how many cuts or metres a blade lasts.</p><p class="hint">${mode === 'cloud' ? 'Sent to the owner.' : 'Notes stay in this browser. Copy the text to share it with the owner.'}</p>
       <div class="chips fbt">${Object.keys(FB_TYPES).map(k => `<button class="chip sm ${fbType === k ? 'on' : ''}" data-act="fbtype" data-v="${k}">${FB_TYPES[k]}</button>`).join('')}</div>
-      <textarea id="fbtext" rows="4" placeholder="${fbType === 'problem' ? 'What happened? What did you expect?' : fbType === 'question' ? 'What would you like to know?' : 'What would make this app better for you?'}"></textarea>
-      <div class="mbtns"><button class="btn primary" data-act="fbsend">Send feedback</button></div>
+      <textarea maxlength="2000" id="fbtext" rows="4" placeholder="${fbType === 'problem' ? 'What happened? What did you expect?' : fbType === 'question' ? 'What would you like to know?' : 'What would make this app better for you?'}"></textarea>
+      <div class="mbtns"><button class="btn primary" data-act="fbsend">${mode === 'cloud' ? 'Send feedback' : 'Save note on this device'}</button></div>
       <h3 class="fbh">Your feedback</h3>
       ${loading ? '<p class="hint">Loading…</p>' : items.length ? items.map(fbItemHTML).join('') : '<p class="hint">Nothing sent yet.</p>'}`);
   }
@@ -787,15 +640,13 @@
       <p>${esc(it.text)}</p>${it.reply ? `<div class="fbr"><b>Reply:</b> ${esc(it.reply)}</div>` : ''}</div>`;
   }
   async function sendFeedback() {
-    const t = ($('#fbtext').value || '').trim();
-    if (t.length < 3) { toast('Write a little more first'); return; }
-    const item = { id: uid(), at: Date.now(), type: fbType, text: t.slice(0, 2000), page: ui.tab, status: 'new', reply: '' };
+    const text = ($('#fbtext').value || '').trim();
+    if (text.length < 3) return toast('Write a little more first.');
+    const button = document.querySelector('[data-act=fbsend]'); button.disabled = true;
     try {
-      const ref = db.doc('fb/' + myId); const s = await ref.get();
-      const items = s.exists ? (s.data().items || []).slice() : [];
-      items.push(item); await ref.set({ items, at: Date.now() });
-      myFb = items; renderFbModal(false); toast('Thanks! Feedback sent 🙏');
-    } catch (e) { toast((e && e.code) === 'invalid_argument' ? "You don't have access to send feedback yet" : 'Could not send — try again'); }
+      await request('feedback', { item: { text, type: fbType, page: ui.tab } });
+      await loadMyFb(); renderFbModal(false); toast('Feedback sent to Admin.');
+    } catch (error) { toast(error.message); button.disabled = false; }
   }
   async function loadAdminFb() {
     try {
@@ -807,21 +658,16 @@
       return all;
     } catch (e) { return null; }
   }
-  async function updateFb(uidv, id, patch) {
-    try {
-      const ref = db.doc('fb/' + uidv); const s = await ref.get(); if (!s.exists) return;
-      const items = (s.data().items || []).map(it => it.id === id ? Object.assign({}, it, patch) : it);
-      await ref.set({ items, at: Date.now() });
-      if (ui.admin && ui.admin.fb) ui.admin.fb.forEach(x => { if (x.uid === uidv && x.id === id) Object.assign(x, patch); });
-      toast('Updated'); renderBadges(); if (ui.tab === 'admin' && patch.status) renderMain();
-    } catch (e) { toast('Could not update'); }
+  async function updateFb(id, item, patch) {
+    try { await request('feedback', { user: id, id: item, patch }); await loadAdmin(); toast('Updated.'); }
+    catch (error) { toast(error.message); }
   }
   function adminFbHTML() {
     const fb = ui.admin && ui.admin.fb;
     if (fb == null) return `<div class="card"><h2>Feedback</h2><p class="hint">Couldn't load feedback.</p></div>`;
     const n = fb.filter(x => (x.status || 'new') === 'new').length;
     return `<div class="card"><div class="rowhead"><h2>Feedback ${n ? `<span class="pill">${n} new</span>` : ''}</h2></div>
-      <p class="hint">Want changes made? Tell Claude: <b>"read user feedback and improve"</b>.</p>
+      <p class="hint">Fung’s suggestions, problems and questions appear here. Add a reply or update the status.</p>
       ${fb.length ? fb.map(x => `<div class="fbi"><div class="fbm"><span class="fbtag">${FB_TYPES[x.type] || x.type}</span><b class="small">${esc(x.name)}</b><small>${when(x.at)} · ${esc(TAB_NAMES[x.page] || x.page || '')}</small></div>
         <p>${esc(x.text)}</p>
         <div class="fbctl"><select data-fbstatus="${esc(x.uid)}|${esc(x.id)}">${Object.keys(FB_STATUS).map(k => `<option value="${k}" ${(x.status || 'new') === k ? 'selected' : ''}>${FB_STATUS[k]}</option>`).join('')}</select>
@@ -830,7 +676,7 @@
 
   function settingsModal() {
     const st = S.settings;
-    modal(`<div class="rowhead"><h2>Settings</h2><button class="iconsm x" data-act="closemodal">×</button></div>
+    modal(`<div class="rowhead"><h2>Settings</h2><button class="btn" data-act="downloadjson">Download all records</button><button class="btn" data-act="importlocal">Import previous device records</button><button class="iconsm x" data-act="closemodal">×</button></div>
       <label class="f"><span>Currency</span><select id="s_cur">${Object.keys(CURR).map(c => `<option value="${c}" ${c === st.currency ? 'selected' : ''}>${CURR[c].label}</option>`).join('')}</select></label>
       <p class="hint">Changing currency only changes the symbol — prices are not converted.</p>
       <label class="f"><span>Measurement unit</span><select id="s_unit">${Object.keys(UNITS).map(u => `<option value="${u}" ${u === st.unit ? 'selected' : ''}>${{ mm: 'Millimetre (mm)', cm: 'Centimetre (cm)', m: 'Metre (m)', in: 'Inch (in)' }[u]}</option>`).join('')}</select></label>
@@ -912,7 +758,7 @@
     closeModal(); markDirty(); OPT = null; ui.tab = 'sales'; saveUi(); render(); save();
     if (kept) setTimeout(() => toast(plural(kept, 'leftover piece') + ' added to Stock'), 2300);
   }
-  function newOrder() { const l = blankLine(); S.order = { client: '', date: today(), note: '', other: 0, priceBy: S.order.priceBy || 'pc', lines: [l], useLeft: S.order.useLeft, skipLeft: {} }; ui.openLine = l.id; OPT = null; }
+  function newOrder() { const l = blankLine(); S.order = { client: '', date: today(), note: '', other: 0, priceBy: S.order.priceBy || 'pc', lines: [l], useLeft: true, skipLeft: {} }; ui.openLine = l.id; OPT = null; }
 
   function zoomModal(zi) {
     const z = OPT && OPT.zoomList && OPT.zoomList[zi]; if (!z) return;
@@ -928,8 +774,8 @@
     setTimeout(() => {
       try { runOptimize(deep); } catch (err) { toast('Optimize failed: ' + err.message); }
       busy = false; renderMain();
-      const el = document.querySelector('.sugs'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (OPT && OPT.variants.length > 1) toast(OPT.variants.length + ' layouts found — pick one');
+      const el = document.querySelector('.yield'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (OPT && OPT.variants.length > 1) toast(OPT.variants.length + ' layouts compared');
     }, 40);
   }
 
@@ -988,11 +834,12 @@
     if (!(sm > 0)) return `<span>Buy ${money(c)}/m² — now set a margin %.</span>`;
     return `<span>${money(c)}</span> + <span>${isFinite(mk) ? (+mk.toFixed(1)) + '%' : '?'}</span> = <b>${money(sm)}/m²</b> <em class="${sm - c >= 0 ? 'pos' : 'neg'}">profit ${money(sm - c)}/m²</em>`;
   }
-  document.addEventListener('input', e => { if (e.target.matches('[data-k]')) onField(e.target); });
+  document.addEventListener('input', e => { if (signedIn && !readOnly && e.target.matches('[data-k]')) onField(e.target); });
   document.addEventListener('focusin', e => { const el = e.target; if (el.getAttribute && el.getAttribute('data-t') === 'money' && el.value) { const v = parseMoney(el.value); el.value = v === '' ? '' : String(v); try { el.select(); } catch (er) { } } });
   document.addEventListener('focusout', e => { const el = e.target; if (el.getAttribute && el.getAttribute('data-t') === 'money' && el.value) el.value = grp(parseMoney(el.value)); setTimeout(() => { if (!document.activeElement || !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) applyPendingRemote(); }, 300); });
   document.addEventListener('change', e => {
     const el = e.target;
+    if (!signedIn || (readOnly && !el.hasAttribute('data-fbstatus') && !el.hasAttribute('data-fbreply'))) return;
     if (el.hasAttribute && el.hasAttribute('data-fbstatus')) { const [a, b2] = el.getAttribute('data-fbstatus').split('|'); updateFb(a, b2, { status: el.value }); return; }
     if (el.hasAttribute && el.hasAttribute('data-fbreply')) { const [a, b2] = el.getAttribute('data-fbreply').split('|'); updateFb(a, b2, { reply: el.value.trim() }); return; }
     if (el.id === 's_cur') { S.settings.currency = el.value; markDirty(); renderMain(); toast('Currency: ' + el.value); }
@@ -1004,15 +851,26 @@
     if (e.target.matches('input,select,textarea,label.lpick *')) { if (!e.target.closest('[data-act="qty"]')) return; }
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.getAttribute('data-act'), v = b.getAttribute('data-v');
+    const permitted = ['tab','backtomine','adminrefresh','adminopen','adminbk','admincopy','admincsv','backups','feedback','fbtype','fbsend','snapnow','restoresnap','closemodal','openline','closeline','openleft','closeleft','optimize','deep','pickvar','zoom','zm','logout','password','toggleedit','downloadjson','csv','copyjson','audit','resetfung'];
+    if (readOnly && !permitted.includes(act)) { toast('Enable editing first.'); return; }
     switch (act) {
+      case 'logout': logout(); break;
+      case 'password': passwordModal(); break;
+      case 'resetfung': passwordModal('fung'); break;
+      case 'toggleedit': settle().then(ok => { if (ok) { readOnly = !readOnly; render(); } }); break;
+      case 'downloadjson': download('glass-' + wsId + '-' + today() + '.json', JSON.stringify({ state:S, at:Date.now() },null,2)); break;
+      case 'importlocal': importLocal(); break;
+      case 'importconfirm': commitImport(); break;
+      case 'admincsv': { const state = ui.admin?.docs[v]?.state; if (state) download('sales-' + v + '.csv',csvText(state),'text/csv;charset=utf-8'); break; }
+      case 'audit': request('audit').then(data => modal('<h2>Recovery history</h2>' + data.events.map(x=>'<p>'+esc(when(x.at))+' · '+esc(x.actor)+' · '+esc(x.action)+' · '+esc(x.user)+'</p>').join('') + '<button class="btn" data-act="closemodal">Close</button>')).catch(error=>toast(error.message)); break;
       case 'tab': if (ui.tab === v) return; ui.tab = v; saveUi(); if (v === 'admin') loadAdmin(); renderMain(); window.scrollTo(0, 0); break;
       case 'save': saveErr = ''; dirty = true; save(); break;
       case 'retryboot': boot(); break;
-      case 'backtomine': openWs(myId).then(() => { ui.tab = 'order'; render(); }); break;
+      case 'backtomine': openWs(myId).then(ok => { if (ok) { ui.tab = 'order'; render(); } }); break;
       case 'adminrefresh': loadAdmin(); break;
-      case 'adminopen': { const r = ui.admin && ui.admin.rows.find(x => x.id === v); if (dirty) save(); openWs(v, r ? (r.id === myId ? '' : r.name) : '').then(ok => { if (ok) { ui.tab = 'order'; saveUi(); render(); } }); break; }
-      case 'adminbk': { const r = ui.admin && ui.admin.rows.find(x => x.id === v); if (dirty) save(); openWs(v, r ? (r.id === myId ? '' : r.name) : '').then(ok => { if (ok) { render(); backupsModal(); } }); break; }
-      case 'admincopy': { const d = ui.admin && ui.admin.docs[v]; if (d) copyText(JSON.stringify({ state: d.state, at: d.at }), 'Copied — paste it somewhere safe'); break; }
+      case 'adminopen': { const r = ui.admin && ui.admin.rows.find(x => x.id === v); openWs(v, r ? (r.id === myId ? '' : r.name) : '').then(ok => { if (ok) { ui.tab = 'order'; saveUi(); render(); } }); break; }
+      case 'adminbk': { const r = ui.admin && ui.admin.rows.find(x => x.id === v); openWs(v, r ? (r.id === myId ? '' : r.name) : '').then(ok => { if (ok) { render(); backupsModal(); } }); break; }
+      case 'admincopy': { const d = ui.admin && ui.admin.docs[v]; if (d) download('glass-' + v + '.json', JSON.stringify({ state: d.state, at: d.at },null,2)); break; }
       case 'backups': backupsModal(); break;
       case 'feedback': feedbackModal(); break;
       case 'doupdate': b.textContent = 'Updating…'; doUpdate(); break;
@@ -1020,7 +878,7 @@
       case 'fbsend': sendFeedback(); break;
       case 'snapnow': maybeSnapshot(true).then(() => { toast('Backed up'); backupsModal(); }).catch(() => toast('Backup failed')); break;
       case 'restoresnap':
-        if (b.dataset.c) restoreSnap(+v);
+        if (b.dataset.c) restoreSnap(v);
         else { b.dataset.c = 1; b.textContent = 'Tap to confirm'; setTimeout(() => { if (b.isConnected) { delete b.dataset.c; b.textContent = 'Restore'; } }, 3000); }
         break;
       case 'copyjson': copyText(JSON.stringify({ state: S, at: Date.now() }), 'Copied — paste it somewhere safe (notes, email)'); break;
@@ -1075,7 +933,7 @@
       case 'autoprice': { const ln = S.order.lines.find(x => x.id === v); if (ln) { ln.auto = true; markDirty(); renderMain(); } break; }
       case 'optimize': doOptimize(false); break;
       case 'deep': doOptimize(true); break;
-      case 'pickvar': OPT.sel = +v; renderMain(); break;
+      case 'pickvar': OPT.sel = +v; renderMain(); $('.yield').scrollIntoView({block:'start'}); break;
       case 'zoom': zoomModal(+v); break;
       case 'zm': { zoom = Math.max(1, Math.min(6, zoom + (+v))); const z = $('#zin'); if (z) z.style.width = zoom * 100 + '%'; break; }
       case 'addkeep': {
@@ -1085,8 +943,9 @@
         break;
       }
       case 'record': {
-        if (isStale()) { toast('Tap OPTIMIZE! first'); return; }
+        if (isStale()) { toast('Tap Find my cut plan first'); return; }
         const vv = OPT.variants[OPT.sel], E = econ(vv);
+        if (E.unplaced) return toast('Some pieces still need glass');
         const need = Object.keys(E.need).map(gi => { const gl = S.glass[gi]; return { gi: +gi, n: E.need[gi], type: gl.type + ' ' + len(gl.l) + '×' + len(gl.w), tracked: String(gl.onHand == null ? '' : gl.onHand).trim() !== '' }; });
         const leftUsed = Object.keys(E.leftList).map(lid => ({ lid, n: E.leftList[lid] }));
         const keeps = []; vv.groups.forEach(g => (g.sheets || []).forEach(sh => sh.keep.forEach(f => keeps.push({ type: g.type, l: Math.max(f.w, f.h), w: Math.min(f.w, f.h) }))));
@@ -1101,17 +960,12 @@
         if (b.dataset.c) { S.sales = S.sales.filter(x => x.id !== v); markDirty(); renderMain(); save(); }
         else { b.dataset.c = 1; b.textContent = 'Tap again to delete'; setTimeout(() => { if (b.isConnected) { delete b.dataset.c; b.textContent = 'Delete'; } }, 3000); }
         break;
-      case 'csv': {
-        const q = x => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
-        const rows = [['Date', 'Client', 'Items', 'New sheets', 'Revenue', 'Glass cost', 'Other cost', 'Profit']].concat(S.sales.map(s => [s.date, s.client, s.items, s.sheetCount, num(s.revenue), num(s.material), num(s.other), num(s.revenue) - num(s.material) - num(s.other)]));
-        try { navigator.clipboard.writeText(rows.map(r => r.map(q).join(',')).join('\n')).then(() => toast('Copied — paste into Excel'), () => toast('Copy blocked by browser')); } catch (err) { toast('Copy blocked by browser'); }
-        break;
-      }
+      case 'csv': download('sales-' + wsId + '-' + today() + '.csv',csvText(S),'text/csv;charset=utf-8'); break;
     }
   });
 
   // ---- boot ----
-  window.addEventListener('pagehide', () => { if (dirty) flush(); });
+  window.addEventListener('beforeunload', event => { if (dirty || writing) { event.preventDefault(); event.returnValue = ''; } });
   checkJustUpdated();
   boot();
 })();

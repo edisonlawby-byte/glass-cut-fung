@@ -174,3 +174,30 @@ textarea{width:100%;font:inherit;font-size:13px;padding:10px;border:1.5px solid 
 .pbh{display:block;font-size:13.5px;margin:4px 0 6px}.pbh small{color:var(--muted);font-weight:500}
 .hint.tiny{font-size:11.5px;margin:4px 0 10px}
 .calc{background:var(--card);border-radius:10px;padding:9px 10px;margin-top:8px;font-size:13.5px;line-height:1.5}.calc em{font-style:normal;font-weight:700;margin-left:4px;white-space:nowrap}
+
+/* Workshop overview */
+.welcome,.yield{margin:14px 0;padding:20px;border-radius:18px;background:#103c40;color:#fff;scroll-margin-top:90px}
+.welcome{background:linear-gradient(115deg,#103b41,#11645e)}
+.eyebrow{font-size:11px;letter-spacing:.15em;text-transform:uppercase;font-weight:750;color:#94e5d4}
+.welcome h2,.yield h2{color:white;font-size:clamp(21px,5vw,28px);letter-spacing:-.035em;margin:5px 0}
+.welcome p,.yield p{margin:8px 0 0;font-size:14px;color:#dbf3ed;max-width:49ch}
+.welcome button{background:#cdf6df;color:#133f36;font-weight:700;padding:10px 14px;border:0;border-radius:10px;margin-top:15px;min-height:44px}
+.splitbar{display:flex;height:12px;overflow:hidden;border-radius:9px;margin:20px 0 12px;background:#ffb19b}
+.splitbar i:first-child{background:#74dfbb}.splitbar i+i{background:#f6d579}
+.areas{display:grid;grid-template-columns:repeat(3,1fr);font-size:13px;gap:4px;color:#74dfbb;font-variant-numeric:tabular-nums}
+.areas div:nth-child(2){color:#f6d579}.areas div:last-child{color:#ffb19b}
+.areas strong{display:block;font-size:clamp(17px,4vw,22px);color:white}
+.yield p{border-top:1px solid #ffffff36;padding-top:12px;margin-top:16px}
+.saving{background:var(--good);color:var(--pos);padding:12px;border-radius:12px;font-weight:650}
+.choices summary{padding:14px 4px;cursor:pointer;color:var(--accent);font-size:14px;font-weight:650}
+.card{border-radius:16px}.optbtn{letter-spacing:0;text-transform:none}
+
+/* Accounts */
+.login{max-width:410px;margin:8vh auto;padding:28px 20px;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:var(--shadow)}
+.login h1{font-size:28px;letter-spacing:-.04em;margin:12px 0}.login>p{color:var(--muted);margin-bottom:28px}
+.login .eyebrow{color:var(--accent)}.login input{min-height:48px}
+#login-error,#password-error{color:var(--neg);min-height:20px;font-size:14px}
+.tright{flex-wrap:wrap;justify-content:flex-end}.tright .btn{font-size:12px}
+.banner{flex-wrap:wrap;gap:8px}.banner>span{flex:1;min-width:160px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+@media(max-width:420px){.top{align-items:flex-start}.tright{max-width:230px}.brand{padding-top:6px}}

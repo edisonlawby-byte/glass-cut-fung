@@ -1,3 +1,5 @@
+> Vercel v8 replaces the Claude-specific hosting, access and storage behavior described below. See [VERCEL_SETUP.md](VERCEL_SETUP.md) and [ACCESS.md](ACCESS.md) for the current account system.
+
 # Glass Cut & Profit — Feature Specification
 
 This document lists every function of the app as agreed during development, so future changes can be checked against it. Terms in *italics* are the words used on screen.

@@ -1,5 +1,14 @@
 # Changelog
 
+## v8 — two-account Vercel deployment
+- Fixed admin and fung logins with private Vercel Blob storage and server permissions.
+- Password recovery, server backups, downloaded exports and admin feedback replies.
+- Clearer order introduction, yield breakdown, leftover savings and ranked layouts.
+- Missing prices leave estimated profit pending and incomplete plans cannot be recorded as completed sales.
+- Explicit import preserves previous device records.
+- Requires the Vercel setup described in docs/VERCEL_SETUP.md.
+
+
 ## v6 — 17 Nov 2026
 - New price setup per glass type: buy price per m² ↔ per sheet, margin % ↔ selling price per m²; order prices follow automatically.
 - Fixed: markup had no effect when the per-sheet buy price was empty.

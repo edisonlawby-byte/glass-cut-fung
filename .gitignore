@@ -2,3 +2,9 @@ node_modules/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Vercel account deployment
+node_modules/
+.env*
+!.env.example
+.vercel/

@@ -1,0 +1,36 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+test('Cut plans reuse stored glass, report incomplete jobs and separate account tools', () => {
+  const read = p => fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+  const seed=JSON.parse(read('src/seed-state.json'));
+  seed.order.useLeft=true;
+  Object.assign(seed.glass[0],{costM2:60000,onHand:3});
+  Object.assign(seed.order.lines[0],{l:600,w:400,qty:13});
+  seed.leftovers=[{id:'saved',type:'5mm Clear',l:600,w:400,qty:1}];
+  const nodes={};
+  const node=()=>({innerHTML:'',classList:{add(){},remove(){},toggle(){}},querySelectorAll:()=>[],insertAdjacentHTML(_,text){this.innerHTML+=text;}});
+  const document={getElementById:()=>({textContent:JSON.stringify(seed)}),querySelector:q=>nodes[q]||(nodes[q]=node()),querySelectorAll:()=>[],addEventListener(){},activeElement:null};
+  const app=read('src/app.js').replace('/* ACCOUNT_RUNTIME */',read('src/accounts.js')).replace('  checkJustUpdated();\n  boot();', `
+    loadState(EMBED);
+    globalThis.api={runOptimize,planHTML,econ,csvText,render,ui,state:()=>S,select:()=>OPT,tabs,setAccount:id=>{signedIn=true;mode='cloud';myId=id;wsId=id;isOwner=id==='admin';}};
+  `);
+  const context={document,window:{addEventListener(){}},localStorage:{getItem:()=>null,setItem(){}},setTimeout,clearTimeout,console};
+  vm.runInNewContext(read('src/optimizer.js')+app,context);
+  const {api}=context;
+  api.runOptimize(false);
+  let e=api.econ(api.select().variants[0]);
+  assert.equal(e.unplaced,0); assert.equal(e.newSheets,1); assert.equal(e.leftUsed,1);
+  assert.match(api.planHTML(),/Reusing glass saves/);
+  api.state().order.useLeft=false;api.runOptimize(false);
+  assert.equal(api.econ(api.select().variants[0]).newSheets,2);
+  api.state().order.lines[0].l=3000;api.runOptimize(false);
+  assert.match(api.planHTML(),/Pending/);assert.match(api.planHTML(),/data-act="record" disabled/);
+  api.setAccount('fung'); assert.equal(api.tabs().some(x=>x[0]==='admin'),false);
+  api.setAccount('admin'); assert.equal(api.tabs().some(x=>x[0]==='admin'),true);
+  api.state().sales=[{client:'=IMPORTDATA("bad")',revenue:100,material:50,other:5}];
+  assert.match(api.csvText(api.state()),/'=IMPORTDATA/);
+  api.ui.tab='order';api.render();assert.match(nodes['#main'].innerHTML,/What are we cutting/);
+});

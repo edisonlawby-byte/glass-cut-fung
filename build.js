@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Builds dist/index.html — the single self-contained page published as the Claude artifact.
+// Builds the Vercel frontend in dist/index.html. Account APIs run separately.
 // Usage: node build.js
 const fs = require('fs');
 const path = require('path');
 const r = (p) => fs.readFileSync(path.join(__dirname, p), 'utf8');
 
 const css = r('src/style.css');
-const code = r('src/optimizer.js') + r('src/app.js');
+const code = r('src/optimizer.js') + r('src/app.js').replace('/* ACCOUNT_RUNTIME */', r('src/accounts.js'));
 const state = JSON.stringify(JSON.parse(r('src/seed-state.json'))).replace(/</g, '\\u003c');
 
 if (/<\/script/i.test(code) || /<\/style/i.test(css)) throw new Error('Source must not contain closing script/style tags');

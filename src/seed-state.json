@@ -74,7 +74,7 @@
     "note": "",
     "other": 0,
     "priceBy": "pc",
-    "useLeft": false,
+    "useLeft": true,
     "skipLeft": {},
     "lines": [
       {
