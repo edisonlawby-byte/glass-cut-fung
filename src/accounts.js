@@ -6,18 +6,24 @@
     if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed.'), { status: response.status });
     return result;
   }
-  function loginScreen(message = '') {
-    signedIn = false; clearInterval(pollTimer); clearTimeout(saveT);
-    $('#root').innerHTML = `<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><form id="login-form"><label class="f"><span>Username</span><input name="username" autocomplete="username" required placeholder="admin or fung"></label><label class="f"><span>Password</span><input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><p id="login-error" role="status">${esc(message)}</p><button class="btn primary wide" type="submit">Sign in</button></form><p class="hint">Two private accounts. Ask the admin if you need help signing in.</p></section>`;
-    $('#login-form').addEventListener('submit', async event => {
-      event.preventDefault();
-      const form = event.currentTarget, button = form.querySelector('button'); button.disabled = true;
-      try {
-        await request('login', { username: form.elements.username.value.trim().toLowerCase(), password: form.elements.password.value });
-        form.reset(); await boot();
-      } catch (error) { $('#login-error').textContent = error.message; }
-      finally { button.disabled = false; }
-    });
+  async function loginScreen(message = '') {
+    signedIn=false;clearInterval(pollTimer);clearTimeout(saveT);
+    $('#root').innerHTML=`<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><div id="google-signin"><button class="btn wide" disabled>Sign in with Google</button></div><p id="login-error" role="status">${esc(message)}</p><p class="hint">Your first Google sign-in registers your account. The admin approves business access.</p></section>`;
+    try {
+      const config=await request('googleConfig');
+      if (!window.google?.accounts?.id) await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=()=>reject(new Error('Could not load Google. Please reload.'));document.head.appendChild(script);
+      });
+      window.google.accounts.id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,callback:async response=>{
+        try {
+          const result=await request('googleLogin',{credential:response.credential});
+          if (result.pending) {$('#login-error').textContent='Registered. Ask the admin to approve you, then sign in again.';return;}
+          await boot();
+        } catch(error){$('#login-error').textContent=error.message;}
+      }});
+      $('#google-signin').innerHTML='';
+      window.google.accounts.id.renderButton($('#google-signin'),{theme:'outline',size:'large',text:'signin_with',shape:'pill',width:300});
+    } catch(error){$('#login-error').textContent=error.message;}
   }
   const asSnapshot = document => ({ exists: !!document, data: () => document, metadata: { hasPendingWrites: false } });
   function createDatabase() {
@@ -119,21 +125,15 @@
     try { await request('logout'); S = null; dirty = false; ui.admin = null; myFb = null; loginScreen(); }
     catch (error) { toast(error.message); }
   }
-  function passwordModal(target = myId) {
-    modal(`<h2>${target === myId ? 'Change your password' : 'Reset Fung’s password'}</h2><form id="password-form">${target === myId ? '<label class="f"><span>Current password</span><input type="password" name="current" autocomplete="current-password" required></label>' : '<p class="hint">His saved data stays in place. Existing sessions will be signed out.</p>'}<label class="f"><span>New password · at least 12 characters</span><input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label class="f"><span>Confirm new password</span><input type="password" name="confirm" autocomplete="new-password" minlength="12" required></label><p id="password-error" role="status"></p><div class="mbtns"><button type="button" class="btn" data-act="closemodal">Cancel</button><button type="submit" class="btn primary">Save password</button></div></form>`);
-    $('#password-form').addEventListener('submit', async event => {
-      event.preventDefault(); const form = event.currentTarget;
-      if (form.elements.password.value !== form.elements.confirm.value) { $('#password-error').textContent = 'Passwords do not match.'; return; }
-      if (!(await settle())) return;
-      const button = form.querySelector('[type=submit]'); button.disabled = true;
-      try {
-        await request('password', { user: target, current: form.elements.current?.value, password: form.elements.password.value });
-        form.reset();
-        if (target === myId) { S = null; loginScreen('Password changed. Sign in again.'); }
-        else { closeModal(); toast('Password reset. Share the new password with Fung privately.'); }
-      } catch (error) { $('#password-error').textContent = error.message; }
-      finally { button.disabled = false; }
-    });
+  async function registrationModal() {
+    try {
+      const data=await request('registrations');
+      modal('<h2>Google registrations</h2>'+(data.approved?'<p>Approved business account · '+esc(data.approved.email)+'</p>':'<p>Approve your friend after he signs in with Google.</p>')+data.items.map(x=>'<div class="card"><b>'+esc(x.email)+'</b><p>'+esc(x.name)+'</p><button class="btn primary" data-act="approvegoogle" data-v="'+esc(x.sub)+'">Approve as business user</button></div>').join('')+'<button class="btn" data-act="closemodal">Close</button>');
+    } catch(error){toast(error.message);}
+  }
+  async function approveGoogle(sub) {
+    try {await request('approve',{sub});await registrationModal();toast('Approved. Your friend can sign in again.');}
+    catch(error){toast(error.message);}
   }
   function importLocal() {
     let old;

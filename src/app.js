@@ -230,7 +230,7 @@
   function render() {
     $('#root').innerHTML = `
       <header class="top"><div class="brand"><span class="logo">◧</span><div><b>Glass Cut</b><small>& Profit</small></div></div>
-        <div class="tright"><button class="btn sm" data-act="password">Password</button><button class="btn sm" data-act="logout">Sign out</button><div id="savebox"></div><button class="iconbtn" data-act="feedback" aria-label="Feedback">${ICON.chat}</button><button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></header>
+        <div class="tright"><button class="btn sm" data-act="logout">Sign out</button><div id="savebox"></div><button class="iconbtn" data-act="feedback" aria-label="Feedback">${ICON.chat}</button><button class="iconbtn" data-act="settings" aria-label="Settings">${ICON.gear}</button></div></header>
       <div id="banner"></div><main id="main"></main><div id="bar"></div>
       <nav class="bnav">${tabs().map(([k, l]) => `<button data-act="tab" data-v="${k}" class="${ui.tab === k ? 'on' : ''}">${ICON[k]}<span>${l}</span><em id="bdg-${k}"></em></button>`).join('')}</nav>
       <div id="modal"></div><div id="toast"></div>`;
@@ -589,10 +589,10 @@
         <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
         <div class="astats"><span><b>${r.sales}</b> sales</span><span><b>${money(r.rev)}</b> revenue</span><span><b>${r.glass}</b> glass types</span><span><b>${r.left}</b> leftovers</span></div>
         <div class="abtns"><button class="btn sm primary" data-act="adminopen" data-v="${esc(r.id)}">Open</button><button class="btn sm" data-act="adminbk" data-v="${esc(r.id)}">Backups</button><button class="btn sm" data-act="admincsv" data-v="${esc(r.id)}">Download sales CSV</button><button class="btn sm" data-act="admincopy" data-v="${esc(r.id)}">Download data</button></div></div>`).join('');
-    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Help Fung recover access, export his records and restore a backup.</p><button data-act="resetfung">Reset Fung’s password</button></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
+    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Approve your friend, export his records and restore a backup.</p><button data-act="registrations">Manage Google registrations</button></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
         <p class="hint">Only Admin can see this page. Opening Fung’s workspace starts in view mode. His account can access only his own records.</p>
         ${rows || '<p class="hint center">Nobody has saved data yet.</p>'}</div>
-      <div class="card"><h2>Two permanent accounts</h2><p>Admin manages recovery and support. Fung has his own business workspace. There is no public signup.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
+      <div class="card"><h2>Two permanent accounts</h2><p>Admin manages recovery and support. Fung has his own business workspace. Google registrations need your approval before business access.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
   }
   async function loadAdmin() {
     ui.admin = { loading: true }; if (ui.tab === 'admin') renderMain();
@@ -855,8 +855,9 @@
     if (readOnly && !permitted.includes(act)) { toast('Enable editing first.'); return; }
     switch (act) {
       case 'logout': logout(); break;
-      case 'password': passwordModal(); break;
-      case 'resetfung': passwordModal('fung'); break;
+      case 'registrations': registrationModal(); break;
+      case 'approvegoogle': approveGoogle(v); break;
+      
       case 'toggleedit': settle().then(ok => { if (ok) { readOnly = !readOnly; render(); } }); break;
       case 'downloadjson': download('glass-' + wsId + '-' + today() + '.json', JSON.stringify({ state:S, at:Date.now() },null,2)); break;
       case 'importlocal': importLocal(); break;

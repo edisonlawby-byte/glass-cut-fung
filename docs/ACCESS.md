@@ -1,15 +1,13 @@
-# Account access
+# Google account access
 
-The Vercel version has exactly two accounts, admin and fung. Roles are fixed in lib/server.js. There is no public registration and no first-user promotion.
+Google is the only login provider. Google tokens are verified on the server using Google's official library, including audience, issuer and expiry checks. Login requests are bound to an expiring signed nonce cookie. The client never chooses its role.
 
-Fung can read and save only ws/fung and submit or read his own feedback. Admin can view both workspaces, export records, restore snapshots, reply to feedback and reset Fung's password. Frontend view mode prevents accidental edits when Admin opens Fung's workspace. Server access controls apply even if someone modifies the browser interface.
+The verified account edisonlawby@gmail.com is Admin. Its first Google subject is bound permanently to that role. Everyone else registers as pending and receives no session or access to business records. Admin approves one registration as the business user. Later strangers stay pending, and an existing approved user cannot be silently replaced.
 
-Vercel Functions authenticate requests using signed, Secure, HttpOnly, SameSite=Strict cookies. Requests must originate from APP_ORIGIN and use JSON. Sessions expire after twelve hours. Password changes invalidate existing sessions for that account. Login attempts are limited in persistent storage to eight attempts per account per fifteen-minute window.
+Admin can view records, download JSON and sales CSV, reply to feedback and restore snapshots. Fung can access only his business workspace. Admin opens that workspace in view mode and explicitly enables editing.
 
-Private Vercel Blob stores the two workspaces, feedback, scrypt password overrides, recovery history, snapshots and attempt counters. No Blob credential is sent to the browser. Conditional writes protect the single store against concurrent updates. Each workspace also has a revision. A stale save receives a conflict, leaves browser work available for download and requires a reload before further saves.
+App sessions use Secure, HttpOnly, SameSite=Strict cookies and expire after twelve hours. Requests must come from APP_ORIGIN. There are no app passwords or password reset endpoints. Account recovery uses Google.
 
-Snapshots are generated on the server. Fung cannot write snapshot paths, restore backups, set roles or reply to feedback. Initial passwords are provisioned as Vercel secrets by the project owner. There are no hardcoded or default credentials.
+Private Vercel Blob holds workspaces, pending registrations, identity bindings, feedback and up to eight snapshots per workspace. Conditional writes and per-workspace revisions reject conflicting saves. Snapshots are taken as saves occur, at most once an hour, plus manual admin snapshots. Before restoring, the current state is backed up.
 
-Old device-only records require explicit import into the intended account. Signing out clears the app's in-memory business records. The legacy browser copy is preserved until the owner removes it separately.
-
-See VERCEL_SETUP.md for setup and recovery. Automated checks cover account isolation, cross-site requests, password resets, session expiry, stale saves, backup restoration and feedback permissions. Real Vercel integration must be checked after the private Blob store and secrets are connected.
+Old browser records require an explicit import in the intended workspace. The old browser copy is preserved. Automated checks cover admin assignment, pending registration, approval, separation, forged credentials, origin checks, concurrent saves, feedback and restoration. Live Google integration needs a configured OAuth client.

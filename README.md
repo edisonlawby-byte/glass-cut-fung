@@ -2,17 +2,15 @@
 
 A phone-friendly glass cutting and resource management app for two accounts.
 
-- admin manages support, exports and recovery.
-- fung manages his business workspace.
+- edisonlawby@gmail.com signs in with Google as Admin.
+- The friend registers with Google and gets business access after Admin approval.
 
 The website runs on Vercel. A Vercel Function authenticates users and saves data in private Vercel Blob storage. GitHub holds the source code only.
 
 Run npm ci, npm test and npm run build. The build generates dist/index.html. Vercel configuration lives in vercel.json.
 
-Read docs/VERCEL_SETUP.md before deploying. This release requires a private Blob connection and account secrets in Vercel. It cannot authenticate using Claude.
+Read docs/VERCEL_SETUP.md before deploying. This release requires a private Blob connection and account secrets in Vercel. Google is the only sign-in option. No app passwords are used.
 
-Account preview.html is a separate demonstration with fictional data and mocked requests. It is not part of the production build and does not exercise server security. Enter admin or fung and any test password there. No real data belongs in the preview.
+The optimizer compares layouts, prioritizes complete orders and reuses stored glass. Blade costs can be included under Other costs while Feedback establishes a future wear calculation.
 
-The optimizer compares generated cutting layouts, prioritizing complete orders and fewer new sheets. Saved leftovers carry forward when recording a sale. Profit estimates include new glass and manually entered other costs. Blade costs can be entered under Other costs while feedback establishes a future wear calculation.
-
-Archived source files are historical copies and are never read by the build.
+Archived files are never used by the build.

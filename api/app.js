@@ -22,4 +22,9 @@ const storage = {
     }
   }
 };
-module.exports = createHandler({ storage });
+const { OAuth2Client } = require('google-auth-library');
+const google = new OAuth2Client();
+module.exports = createHandler({ storage, verifyGoogle: async credential => {
+  const ticket = await google.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
+  return ticket.getPayload();
+} });
