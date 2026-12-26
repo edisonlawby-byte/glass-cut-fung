@@ -1,5 +1,5 @@
   // Included inside the app closure by build.js.
-  let revision = 0, pollTimer = null, signedIn = false, conflict = false;
+  let revision = 0, pollTimer = null, signedIn = false, conflict = false, myName = '';
   async function request(action, data = {}) {
     const response = await fetch('/api/app', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }) });
     const result = await response.json().catch(() => ({ error: 'Cannot reach the server.' }));
@@ -8,7 +8,7 @@
   }
   async function loginScreen(message = '') {
     signedIn=false;clearInterval(pollTimer);clearTimeout(saveT);
-    $('#root').innerHTML=`<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><div id="google-signin"><button class="btn wide" disabled>Sign in with Google</button></div><p id="login-error" role="status">${esc(message)}</p><p class="hint">Your first Google sign-in registers your account. The admin approves business access.</p></section>`;
+    $('#root').innerHTML=`<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><div id="google-signin"><button class="btn wide" disabled>Sign in with Google</button></div><p id="login-error" role="status">${esc(message)}</p><p class="hint">Sign in with your Google account to create or open your own workspace.</p></section>`;
     try {
       const config=await request('googleConfig');
       if (!window.google?.accounts?.id) await new Promise((resolve,reject)=>{
@@ -16,8 +16,7 @@
       });
       window.google.accounts.id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,callback:async response=>{
         try {
-          const result=await request('googleLogin',{credential:response.credential});
-          if (result.pending) {$('#login-error').textContent='Registered. Ask the admin to approve you, then sign in again.';return;}
+          await request('googleLogin',{credential:response.credential});
           await boot();
         } catch(error){$('#login-error').textContent=error.message;}
       }});
@@ -72,7 +71,7 @@
     const data = (await request('get', { path: 'ws/' + id })).document;
     loadState(data?.state ? clone(data.state) : cleanTemplate());
     revision = data?.revision || 0; lastWriteAt = data?.at || 0;
-    wsId = id; wsName = name || (id === 'fung' ? 'Fung' : 'Admin');
+    wsId = id; wsName = name || (id === myId ? myName || 'My workspace' : id === 'fung' ? 'Fung (legacy)' : 'User');
     mode = 'cloud'; dirty = false; conflict = false; saveErr = ''; pendingRemote = null;
     readOnly = isOwner && wsId !== myId;
     render(); return true;
@@ -98,8 +97,8 @@
     renderLoading();
     try {
       const session = await request('session');
-      myId = session.id; isOwner = session.admin;
-      db = createDatabase(); usr = { profiles: async () => ({ admin: { name: 'Admin' }, fung: { name: 'Fung' } }) };
+      myId = session.id; isOwner = session.admin; myName = session.name || (isOwner ? 'Admin' : 'My workspace');
+      db = createDatabase(); usr = { profiles: async () => (await request('profiles')).profiles };
       ui.tab = isOwner ? 'admin' : 'order';
       await openWs(myId); signedIn = true;
       if (isOwner) await loadAdmin();
@@ -125,16 +124,6 @@
     try { await request('logout'); S = null; dirty = false; ui.admin = null; myFb = null; loginScreen(); }
     catch (error) { toast(error.message); }
   }
-  async function registrationModal() {
-    try {
-      const data=await request('registrations');
-      modal('<h2>Google registrations</h2>'+(data.approved?'<p>Approved business account · '+esc(data.approved.email)+'</p>':'<p>Approve your friend after he signs in with Google.</p>')+data.items.map(x=>'<div class="card"><b>'+esc(x.email)+'</b><p>'+esc(x.name)+'</p><button class="btn primary" data-act="approvegoogle" data-v="'+esc(x.sub)+'">Approve as business user</button></div>').join('')+'<button class="btn" data-act="closemodal">Close</button>');
-    } catch(error){toast(error.message);}
-  }
-  async function approveGoogle(sub) {
-    try {await request('approve',{sub});await registrationModal();toast('Approved. Your friend can sign in again.');}
-    catch(error){toast(error.message);}
-  }
   function importLocal() {
     let old;
     try { old = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); } catch (_) {}
@@ -155,7 +144,7 @@
   function renderBanner() {
     const banner = $('#banner'); if (!banner) return;
     let html = '';
-    if (isOwner && wsId !== myId) html += `<div class="banner adminbn"><span>Fung’s workspace · ${readOnly ? 'viewing' : 'editing'}</span><button class="btn sm" data-act="toggleedit">${readOnly ? 'Enable editing' : 'Finish editing'}</button><button class="btn sm" data-act="backtomine">My workspace</button></div>`;
+    if (isOwner && wsId !== myId) html += `<div class="banner adminbn"><span>${esc(wsName)}’s workspace · ${readOnly ? 'viewing' : 'editing'}</span><button class="btn sm" data-act="toggleedit">${readOnly ? 'Enable editing' : 'Finish editing'}</button><button class="btn sm" data-act="backtomine">My workspace</button></div>`;
     if (saveErr) html += `<div class="banner warnbn"><span>${esc(saveErr)}</span><button class="btn sm" data-act="downloadjson">Download unsaved work</button></div>`;
     banner.innerHTML = html;
   }

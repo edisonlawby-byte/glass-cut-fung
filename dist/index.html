@@ -540,7 +540,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
   'use strict';
   const EMBED = JSON.parse(document.getElementById('state').textContent);
   const LOCAL_KEY = 'glasscut-local-v4', UI_KEY = 'glasscut-ui-v4';
-  const APP_VERSION = 8;
+  const APP_VERSION = 9;
   const SID = Math.random().toString(36).slice(2, 10);
   let updateInfo = null, metaUnsub = null;
   const SNAP_SLOTS = 8, SNAP_EVERY = 60 * 60 * 1000;
@@ -608,7 +608,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
   function blankLine() { return { id: uid(), name: '', type: (S.glass && S.glass[0] && S.glass[0].type) || '', l: '', w: '', qty: 1, price: '', auto: true }; }
   function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab })); } catch (e) { } }
     // Included inside the app closure by build.js.
-  let revision = 0, pollTimer = null, signedIn = false, conflict = false;
+  let revision = 0, pollTimer = null, signedIn = false, conflict = false, myName = '';
   async function request(action, data = {}) {
     const response = await fetch('/api/app', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }) });
     const result = await response.json().catch(() => ({ error: 'Cannot reach the server.' }));
@@ -617,7 +617,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
   }
   async function loginScreen(message = '') {
     signedIn=false;clearInterval(pollTimer);clearTimeout(saveT);
-    $('#root').innerHTML=`<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><div id="google-signin"><button class="btn wide" disabled>Sign in with Google</button></div><p id="login-error" role="status">${esc(message)}</p><p class="hint">Your first Google sign-in registers your account. The admin approves business access.</p></section>`;
+    $('#root').innerHTML=`<section class="login"><div class="eyebrow">Glass workshop</div><h1>Glass Cut & Profit</h1><p>Plan the job. Reuse your glass. Know your profit.</p><div id="google-signin"><button class="btn wide" disabled>Sign in with Google</button></div><p id="login-error" role="status">${esc(message)}</p><p class="hint">Sign in with your Google account to create or open your own workspace.</p></section>`;
     try {
       const config=await request('googleConfig');
       if (!window.google?.accounts?.id) await new Promise((resolve,reject)=>{
@@ -625,8 +625,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
       });
       window.google.accounts.id.initialize({client_id:config.clientId,nonce:config.nonce,auto_select:false,callback:async response=>{
         try {
-          const result=await request('googleLogin',{credential:response.credential});
-          if (result.pending) {$('#login-error').textContent='Registered. Ask the admin to approve you, then sign in again.';return;}
+          await request('googleLogin',{credential:response.credential});
           await boot();
         } catch(error){$('#login-error').textContent=error.message;}
       }});
@@ -681,7 +680,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     const data = (await request('get', { path: 'ws/' + id })).document;
     loadState(data?.state ? clone(data.state) : cleanTemplate());
     revision = data?.revision || 0; lastWriteAt = data?.at || 0;
-    wsId = id; wsName = name || (id === 'fung' ? 'Fung' : 'Admin');
+    wsId = id; wsName = name || (id === myId ? myName || 'My workspace' : id === 'fung' ? 'Fung (legacy)' : 'User');
     mode = 'cloud'; dirty = false; conflict = false; saveErr = ''; pendingRemote = null;
     readOnly = isOwner && wsId !== myId;
     render(); return true;
@@ -707,8 +706,8 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     renderLoading();
     try {
       const session = await request('session');
-      myId = session.id; isOwner = session.admin;
-      db = createDatabase(); usr = { profiles: async () => ({ admin: { name: 'Admin' }, fung: { name: 'Fung' } }) };
+      myId = session.id; isOwner = session.admin; myName = session.name || (isOwner ? 'Admin' : 'My workspace');
+      db = createDatabase(); usr = { profiles: async () => (await request('profiles')).profiles };
       ui.tab = isOwner ? 'admin' : 'order';
       await openWs(myId); signedIn = true;
       if (isOwner) await loadAdmin();
@@ -734,16 +733,6 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     try { await request('logout'); S = null; dirty = false; ui.admin = null; myFb = null; loginScreen(); }
     catch (error) { toast(error.message); }
   }
-  async function registrationModal() {
-    try {
-      const data=await request('registrations');
-      modal('<h2>Google registrations</h2>'+(data.approved?'<p>Approved business account · '+esc(data.approved.email)+'</p>':'<p>Approve your friend after he signs in with Google.</p>')+data.items.map(x=>'<div class="card"><b>'+esc(x.email)+'</b><p>'+esc(x.name)+'</p><button class="btn primary" data-act="approvegoogle" data-v="'+esc(x.sub)+'">Approve as business user</button></div>').join('')+'<button class="btn" data-act="closemodal">Close</button>');
-    } catch(error){toast(error.message);}
-  }
-  async function approveGoogle(sub) {
-    try {await request('approve',{sub});await registrationModal();toast('Approved. Your friend can sign in again.');}
-    catch(error){toast(error.message);}
-  }
   function importLocal() {
     let old;
     try { old = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); } catch (_) {}
@@ -764,7 +753,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
   function renderBanner() {
     const banner = $('#banner'); if (!banner) return;
     let html = '';
-    if (isOwner && wsId !== myId) html += `<div class="banner adminbn"><span>Fung’s workspace · ${readOnly ? 'viewing' : 'editing'}</span><button class="btn sm" data-act="toggleedit">${readOnly ? 'Enable editing' : 'Finish editing'}</button><button class="btn sm" data-act="backtomine">My workspace</button></div>`;
+    if (isOwner && wsId !== myId) html += `<div class="banner adminbn"><span>${esc(wsName)}’s workspace · ${readOnly ? 'viewing' : 'editing'}</span><button class="btn sm" data-act="toggleedit">${readOnly ? 'Enable editing' : 'Finish editing'}</button><button class="btn sm" data-act="backtomine">My workspace</button></div>`;
     if (saveErr) html += `<div class="banner warnbn"><span>${esc(saveErr)}</span><button class="btn sm" data-act="downloadjson">Download unsaved work</button></div>`;
     banner.innerHTML = html;
   }
@@ -1299,13 +1288,13 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     if (!A || A.loading) return `<div class="card center"><p class="hint">Loading everyone's data…</p></div>`;
     if (A.error) return `<div class="card"><p class="neg">Couldn't load: ${esc(A.error)}</p><button class="btn" data-act="adminrefresh">Try again</button></div>`;
     const rows = A.rows.map(r => `<div class="arow">
-        <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
+        <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>${r.email ? esc(r.email) + ' · ' : ''}Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
         <div class="astats"><span><b>${r.sales}</b> sales</span><span><b>${money(r.rev)}</b> revenue</span><span><b>${r.glass}</b> glass types</span><span><b>${r.left}</b> leftovers</span></div>
         <div class="abtns"><button class="btn sm primary" data-act="adminopen" data-v="${esc(r.id)}">Open</button><button class="btn sm" data-act="adminbk" data-v="${esc(r.id)}">Backups</button><button class="btn sm" data-act="admincsv" data-v="${esc(r.id)}">Download sales CSV</button><button class="btn sm" data-act="admincopy" data-v="${esc(r.id)}">Download data</button></div></div>`).join('');
-    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Approve your friend, export his records and restore a backup.</p><button data-act="registrations">Manage Google registrations</button></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
-        <p class="hint">Only Admin can see this page. Opening Fung’s workspace starts in view mode. His account can access only his own records.</p>
+    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Manage users, export their records and restore backups.</p></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
+        <p class="hint">Only Admin can see this page. Opening another user's workspace starts in view mode. Each user can access only their own records.</p>
         ${rows || '<p class="hint center">Nobody has saved data yet.</p>'}</div>
-      <div class="card"><h2>Two permanent accounts</h2><p>Admin manages recovery and support. Fung has his own business workspace. Google registrations need your approval before business access.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
+      <div class="card"><h2>Account access</h2><p>Verified Google accounts register automatically. Admin manages recovery and support; every regular user has a separate workspace.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
   }
   async function loadAdmin() {
     ui.admin = { loading: true }; if (ui.tab === 'admin') renderMain();
@@ -1317,7 +1306,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
         rows.push({ id: d.id, at: x.at || 0, sales: (st.sales || []).length, rev: (st.sales || []).reduce((a, z) => a + num(z.revenue), 0), glass: (st.glass || []).length, left: (st.leftovers || []).length, kb: JSON.stringify(x).length / 1024 });
       });
       let names = {}; try { names = (await usr.profiles(rows.map(r => r.id))) || {}; } catch (e) { }
-      rows.forEach(r => { r.name = r.id === myId ? 'You' : ((names[r.id] && names[r.id].name) || 'Someone'); });
+      rows.forEach(r => { r.name = r.id === myId ? 'You' : ((names[r.id] && names[r.id].name) || 'Someone'); r.email = names[r.id]?.email || ''; });
       rows.sort((a, b) => (a.id === myId ? -1 : b.id === myId ? 1 : b.at - a.at));
       ui.admin = { rows, docs, fb: await loadAdminFb() };
     } catch (e) { ui.admin = { error: (e && (e.message || e.code)) || 'unknown' }; }
@@ -1380,7 +1369,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     if (fb == null) return `<div class="card"><h2>Feedback</h2><p class="hint">Couldn't load feedback.</p></div>`;
     const n = fb.filter(x => (x.status || 'new') === 'new').length;
     return `<div class="card"><div class="rowhead"><h2>Feedback ${n ? `<span class="pill">${n} new</span>` : ''}</h2></div>
-      <p class="hint">Fung’s suggestions, problems and questions appear here. Add a reply or update the status.</p>
+      <p class="hint">Users’ suggestions, problems and questions appear here. Add a reply or update the status.</p>
       ${fb.length ? fb.map(x => `<div class="fbi"><div class="fbm"><span class="fbtag">${FB_TYPES[x.type] || x.type}</span><b class="small">${esc(x.name)}</b><small>${when(x.at)} · ${esc(TAB_NAMES[x.page] || x.page || '')}</small></div>
         <p>${esc(x.text)}</p>
         <div class="fbctl"><select data-fbstatus="${esc(x.uid)}|${esc(x.id)}">${Object.keys(FB_STATUS).map(k => `<option value="${k}" ${(x.status || 'new') === k ? 'selected' : ''}>${FB_STATUS[k]}</option>`).join('')}</select>
@@ -1399,7 +1388,7 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
       <p class="hint mt8">Offcuts narrower than this count as scrap; bigger ones are suggested for leftover storage.</p>
       <label class="f"><span>Round automatic piece prices up to</span><select data-k="settings.round" data-t="text">${[0, 1, 10, 50, 100, 500, 1000].map(r => `<option value="${r}" ${num(st.round) === r ? 'selected' : ''}>${r ? money(r) : 'No rounding'}</option>`).join('')}</select></label>
       <label class="tog"><span>Allow rotating pieces<small>Turn off for patterned glass with a direction</small></span><input type="checkbox" data-k="settings.rotate" data-t="bool" ${st.rotate ? 'checked' : ''}><i></i></label>
-      <div class="keepbox"><b>Your data</b><p class="hint">${mode === 'cloud' ? (wsId === myId ? 'Saved to your Claude account automatically.' : "You're editing " + esc(wsName) + "'s data.") : 'Stored on this device only.'}</p>
+      <div class="keepbox"><b>Your data</b><p class="hint">${mode === 'cloud' ? (wsId === myId ? 'Saved to your cloud workspace automatically.' : "You're editing " + esc(wsName) + "'s data.") : 'Stored on this device only.'}</p>
         <button class="btn sm" data-act="backups" ${mode === 'cloud' ? '' : 'disabled'}>Backups & restore</button> <button class="btn sm" data-act="copyjson">Copy data as text</button></div>
       <p class="hint center mt8">App version ${APP_VERSION}</p>
       <button class="btn primary wide" data-act="closemodal">Done</button>`);
@@ -1568,8 +1557,6 @@ if (typeof module !== 'undefined') { module.exports.optimizeAll = optimizeAll; m
     if (readOnly && !permitted.includes(act)) { toast('Enable editing first.'); return; }
     switch (act) {
       case 'logout': logout(); break;
-      case 'registrations': registrationModal(); break;
-      case 'approvegoogle': approveGoogle(v); break;
       
       case 'toggleedit': settle().then(ok => { if (ok) { readOnly = !readOnly; render(); } }); break;
       case 'downloadjson': download('glass-' + wsId + '-' + today() + '.json', JSON.stringify({ state:S, at:Date.now() },null,2)); break;

@@ -3,7 +3,7 @@
   'use strict';
   const EMBED = JSON.parse(document.getElementById('state').textContent);
   const LOCAL_KEY = 'glasscut-local-v4', UI_KEY = 'glasscut-ui-v4';
-  const APP_VERSION = 8;
+  const APP_VERSION = 9;
   const SID = Math.random().toString(36).slice(2, 10);
   let updateInfo = null, metaUnsub = null;
   const SNAP_SLOTS = 8, SNAP_EVERY = 60 * 60 * 1000;
@@ -586,13 +586,13 @@
     if (!A || A.loading) return `<div class="card center"><p class="hint">Loading everyone's data…</p></div>`;
     if (A.error) return `<div class="card"><p class="neg">Couldn't load: ${esc(A.error)}</p><button class="btn" data-act="adminrefresh">Try again</button></div>`;
     const rows = A.rows.map(r => `<div class="arow">
-        <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
+        <div class="ahead"><span class="avatar">${esc((r.name || '?').slice(0, 1).toUpperCase())}</span><div class="lmain"><b>${esc(r.name)}${r.id === wsId ? ' <span class="pill">open now</span>' : ''}</b><small>${r.email ? esc(r.email) + ' · ' : ''}Last saved ${when(r.at)} · ${Math.max(1, Math.round(r.kb))} KB</small></div></div>
         <div class="astats"><span><b>${r.sales}</b> sales</span><span><b>${money(r.rev)}</b> revenue</span><span><b>${r.glass}</b> glass types</span><span><b>${r.left}</b> leftovers</span></div>
         <div class="abtns"><button class="btn sm primary" data-act="adminopen" data-v="${esc(r.id)}">Open</button><button class="btn sm" data-act="adminbk" data-v="${esc(r.id)}">Backups</button><button class="btn sm" data-act="admincsv" data-v="${esc(r.id)}">Download sales CSV</button><button class="btn sm" data-act="admincopy" data-v="${esc(r.id)}">Download data</button></div></div>`).join('');
-    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Approve your friend, export his records and restore a backup.</p><button data-act="registrations">Manage Google registrations</button></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
-        <p class="hint">Only Admin can see this page. Opening Fung’s workspace starts in view mode. His account can access only his own records.</p>
+    return `<section class="welcome"><div class="eyebrow">Administrator</div><h2>Your workshop support desk</h2><p>Manage users, export their records and restore backups.</p></section>` + adminFbHTML() + `<div class="card"><div class="rowhead"><h2>People using this app</h2><button class="btn sm" data-act="adminrefresh">↻ Refresh</button></div>
+        <p class="hint">Only Admin can see this page. Opening another user's workspace starts in view mode. Each user can access only their own records.</p>
         ${rows || '<p class="hint center">Nobody has saved data yet.</p>'}</div>
-      <div class="card"><h2>Two permanent accounts</h2><p>Admin manages recovery and support. Fung has his own business workspace. Google registrations need your approval before business access.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
+      <div class="card"><h2>Account access</h2><p>Verified Google accounts register automatically. Admin manages recovery and support; every regular user has a separate workspace.</p><button class="btn" data-act="audit">View recovery history</button></div>`;
   }
   async function loadAdmin() {
     ui.admin = { loading: true }; if (ui.tab === 'admin') renderMain();
@@ -604,7 +604,7 @@
         rows.push({ id: d.id, at: x.at || 0, sales: (st.sales || []).length, rev: (st.sales || []).reduce((a, z) => a + num(z.revenue), 0), glass: (st.glass || []).length, left: (st.leftovers || []).length, kb: JSON.stringify(x).length / 1024 });
       });
       let names = {}; try { names = (await usr.profiles(rows.map(r => r.id))) || {}; } catch (e) { }
-      rows.forEach(r => { r.name = r.id === myId ? 'You' : ((names[r.id] && names[r.id].name) || 'Someone'); });
+      rows.forEach(r => { r.name = r.id === myId ? 'You' : ((names[r.id] && names[r.id].name) || 'Someone'); r.email = names[r.id]?.email || ''; });
       rows.sort((a, b) => (a.id === myId ? -1 : b.id === myId ? 1 : b.at - a.at));
       ui.admin = { rows, docs, fb: await loadAdminFb() };
     } catch (e) { ui.admin = { error: (e && (e.message || e.code)) || 'unknown' }; }
@@ -667,7 +667,7 @@
     if (fb == null) return `<div class="card"><h2>Feedback</h2><p class="hint">Couldn't load feedback.</p></div>`;
     const n = fb.filter(x => (x.status || 'new') === 'new').length;
     return `<div class="card"><div class="rowhead"><h2>Feedback ${n ? `<span class="pill">${n} new</span>` : ''}</h2></div>
-      <p class="hint">Fung’s suggestions, problems and questions appear here. Add a reply or update the status.</p>
+      <p class="hint">Users’ suggestions, problems and questions appear here. Add a reply or update the status.</p>
       ${fb.length ? fb.map(x => `<div class="fbi"><div class="fbm"><span class="fbtag">${FB_TYPES[x.type] || x.type}</span><b class="small">${esc(x.name)}</b><small>${when(x.at)} · ${esc(TAB_NAMES[x.page] || x.page || '')}</small></div>
         <p>${esc(x.text)}</p>
         <div class="fbctl"><select data-fbstatus="${esc(x.uid)}|${esc(x.id)}">${Object.keys(FB_STATUS).map(k => `<option value="${k}" ${(x.status || 'new') === k ? 'selected' : ''}>${FB_STATUS[k]}</option>`).join('')}</select>
@@ -686,7 +686,7 @@
       <p class="hint mt8">Offcuts narrower than this count as scrap; bigger ones are suggested for leftover storage.</p>
       <label class="f"><span>Round automatic piece prices up to</span><select data-k="settings.round" data-t="text">${[0, 1, 10, 50, 100, 500, 1000].map(r => `<option value="${r}" ${num(st.round) === r ? 'selected' : ''}>${r ? money(r) : 'No rounding'}</option>`).join('')}</select></label>
       <label class="tog"><span>Allow rotating pieces<small>Turn off for patterned glass with a direction</small></span><input type="checkbox" data-k="settings.rotate" data-t="bool" ${st.rotate ? 'checked' : ''}><i></i></label>
-      <div class="keepbox"><b>Your data</b><p class="hint">${mode === 'cloud' ? (wsId === myId ? 'Saved to your Claude account automatically.' : "You're editing " + esc(wsName) + "'s data.") : 'Stored on this device only.'}</p>
+      <div class="keepbox"><b>Your data</b><p class="hint">${mode === 'cloud' ? (wsId === myId ? 'Saved to your cloud workspace automatically.' : "You're editing " + esc(wsName) + "'s data.") : 'Stored on this device only.'}</p>
         <button class="btn sm" data-act="backups" ${mode === 'cloud' ? '' : 'disabled'}>Backups & restore</button> <button class="btn sm" data-act="copyjson">Copy data as text</button></div>
       <p class="hint center mt8">App version ${APP_VERSION}</p>
       <button class="btn primary wide" data-act="closemodal">Done</button>`);
@@ -855,8 +855,6 @@
     if (readOnly && !permitted.includes(act)) { toast('Enable editing first.'); return; }
     switch (act) {
       case 'logout': logout(); break;
-      case 'registrations': registrationModal(); break;
-      case 'approvegoogle': approveGoogle(v); break;
       
       case 'toggleedit': settle().then(ok => { if (ok) { readOnly = !readOnly; render(); } }); break;
       case 'downloadjson': download('glass-' + wsId + '-' + today() + '.json', JSON.stringify({ state:S, at:Date.now() },null,2)); break;

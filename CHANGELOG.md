@@ -1,5 +1,10 @@
 # Changelog
 
+## v9 — automatic Google registration
+- Verified Google users sign in without approval, with separate workspaces.
+- Existing admin and approved Fung identities and records are preserved.
+- Admin lists all registered accounts and can manage backups and feedback.
+
 ## v8 — two-account Vercel deployment
 - Fixed admin and fung logins with private Vercel Blob storage and server permissions.
 - Password recovery, server backups, downloaded exports and admin feedback replies.

@@ -14,9 +14,9 @@ Connect a private Vercel Blob store. Set APP_ORIGIN to https://fung.edisonlawby.
 
 vercel.json builds with node build.js and serves dist. api/app.js remains a separate Vercel Function. Use the custom domain to sign in because requests from other origins are rejected.
 
-## Register the business user
+## Register users
 
-Admin signs in with the designated Google account. The friend signs in with his own Google account and sees a pending message. Admin opens Manage Google registrations and approves the friend's email. He then signs in again. Approval assigns the existing fung workspace to that Google identity. Other registrations cannot access it. Admin must check the displayed email before approval.
+The designated admin signs in as before. Any other verified Google account signs in with its own account and automatically receives an independent workspace. No application-level approval is required. Existing approved Fung records stay with the original Google identity. Google itself must allow the account to sign in; if the OAuth audience is still in testing mode, configure external production access in Google Cloud Console as appropriate.
 
 ## Import old device data
 
@@ -24,7 +24,7 @@ Use the same browser and domain that held the old records. Open the intended wor
 
 ## Verification
 
-Run npm ci, npm test and npm run build. Then verify the real Google sign-in on the deployed custom domain, pending registration, admin approval, saving across reloads and an export. Test snapshot restore with sample data before importing real records. Server tests use a simulated store and injected Google verifier. No visual browser testing is claimed.
+Run npm ci, npm test and npm run build. Then verify the real Google sign-in on the deployed custom domain, automatic registration, isolation between users, saving across reloads and an export. Test snapshot restore with sample data before importing real records. Server tests use a simulated store and injected Google verifier. No visual browser testing is claimed.
 
 ## Cutting and costs
 

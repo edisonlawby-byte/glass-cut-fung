@@ -1,4 +1,4 @@
-> Vercel v8 replaces the Claude-specific hosting, access and storage behavior described below. See [VERCEL_SETUP.md](VERCEL_SETUP.md) and [ACCESS.md](ACCESS.md) for the current account system.
+> Vercel v9 uses automatic Google registration, separate private workspaces and the designated admin. Earlier Claude-specific hosting and access descriptions below are historical. See [VERCEL_SETUP.md](VERCEL_SETUP.md) and [ACCESS.md](ACCESS.md) for the current account system.
 
 # Glass Cut & Profit — Feature Specification
 
@@ -169,12 +169,12 @@ After saving, the app opens *Sales* and saves straight away.
 
 ## 9. Accounts, saving and backups
 
-- Every signed-in user has a **private workspace** saved to their Claude account. It saves automatically about one second after a change, so there is no Save button. The status shows *✓ Saved*, *Saving…* or *⚠ Not saved — will retry* (tap to retry).
+- Every signed-in user has a **private workspace** saved to private Vercel Blob storage. It saves automatically about one second after a change, so there is no Save button. The status shows *✓ Saved*, *Saving…* or *⚠ Not saved — will retry* (tap to retry).
 - New users start with a **clean template**: no products, prices or sales.
 - **Several devices:** changes made on another device appear automatically, applied once you stop typing.
-- **Backups:** a snapshot is taken at most once an hour, and the last **8** are kept. Each user can restore their own from Settings; the owner can restore anyone's. Restoring backs up the current data first, so a restore can be undone.
+- **Backups:** a snapshot is taken at most once an hour, and the last **8** are kept. The admin can restore any user's backups. Restoring backs up the current data first, so a restore can be undone.
 - **Copy data as text / Restore from text** for a manual backup.
-- **Device-only mode:** used when not signed in, when the person lacks save permission, or when storage can't be reached. A yellow banner explains why, and data is kept on the device.
+- **Sign-in required:** storage errors do not switch the app to device-only mode. Users can download unsaved work if a save fails.
 - **Size limit:** one workspace document can hold up to 256 KB. The app warns at about 200 KB (copy old sales to Excel and clear them).
 
 ---
@@ -186,7 +186,7 @@ After saving, the app opens *Sales* and saves straight away.
   - *Open*: work inside that person's data. A banner says *You're managing <name>'s data*, with *Back to mine*. Edits save into their account.
   - *Backups*: list and restore that person's snapshots.
   - *Copy data*: copy their data as text.
-- **Give someone access:** step-by-step instructions (see `docs/ACCESS.md`).
+- **Access:** verified Google users register automatically (see `docs/ACCESS.md`).
 
 ---
 
@@ -228,5 +228,5 @@ After saving, the app opens *Sales* and saves straight away.
 ## 14. Known limits
 
 - Offcuts are stored as rectangles only.
-- The admin/user separation is provided by Claude's artifact platform (see `docs/ACCESS.md`). A copy of `dist/index.html` hosted anywhere else runs in device-only mode, with no logins or admin.
+- The server enforces admin/user separation (see `docs/ACCESS.md`). The frontend requires its configured Vercel API.
 - Editors can publish new versions of the page itself, so only trusted people should be invited.
